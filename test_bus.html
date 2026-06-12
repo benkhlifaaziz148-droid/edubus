@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EduBus Admin — Système de Bus Scolaire Intelligent</title>
+
+    <!-- external resources -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+
+    <!-- local styles -->
+    <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<aside class="sidebar" id="sidebar">
+    <a href="?page=dashboard" class="logo">
+    <div class="logo-icon"><i class="fas fa-bus"></i></div>
+    Edu<span>Bus</span>
+  </a>
+  <nav class="nav">
+    <div class="nav-section">Principal</div>
+    <a href="?page=dashboard" class="nav-item">
+      <i class="fas fa-th-large nav-icon"></i> Tableau de bord
+    </a>
+    <a href="?page=gps" class="nav-item">
+      <i class="fas fa-map-marked-alt nav-icon"></i> Carte GPS
+    </a>
+    <div class="nav-section">Gestion</div>
+    <a href="?page=bus" class="nav-item active">
+      <i class="fas fa-bus nav-icon"></i> Bus
+    </a>
+    <a href="?page=eleves" class="nav-item">
+      <i class="fas fa-user-graduate nav-icon"></i> Élèves
+    </a>
+    <a href="?page=chauffeurs" class="nav-item">
+      <i class="fas fa-id-card nav-icon"></i> Chauffeurs
+    </a>
+    <a href="?page=presence" class="nav-item">
+      <i class="fas fa-clipboard-check nav-icon"></i> Présence
+      <span class="nav-badge">3</span>
+    </a>
+    <div class="nav-section">Analytics</div>
+    <a href="?page=eco" class="nav-item">
+      <i class="fas fa-leaf nav-icon"></i> Éco-Conduite
+    </a>
+    <a href="?page=education" class="nav-item">
+      <i class="fas fa-graduation-cap nav-icon"></i> Éducation
+    </a>
+    <a href="?page=geofencing" class="nav-item">
+      <i class="fas fa-draw-polygon nav-icon"></i> Géofencing
+    </a>
+    <div class="nav-section">Système</div>
+    <a href="?page=alertes" class="nav-item">
+      <i class="fas fa-bell nav-icon"></i> Alertes
+      <span class="nav-badge">5</span>
+    </a>
+    <a href="?page=stats" class="nav-item">
+      <i class="fas fa-chart-bar nav-icon"></i> Statistiques
+    </a>
+    <a href="?page=settings" class="nav-item">
+      <i class="fas fa-cog nav-icon"></i> Paramètres
+    </a>
+  </nav>
+  <div class="sidebar-footer">
+    <div class="user-card">
+      <div class="avatar">AD</div>
+      <div>
+        <div style="font-size:.82rem;font-weight:600;color:var(--text)">Admin Principal</div>
+        <div style="font-size:.72rem;color:var(--text3)">admin@ecole.edu</div>
+      </div>
+      <i class="fas fa-ellipsis-v" style="margin-left:auto;color:var(--text3);font-size:.8rem"></i>
+    </div>
+  </div>
+</aside>
+
+<div class="main">
+    <!-- header bar shown at top of .main -->
+<header class="header">
+    <div id="header-title">
+        <div class="header-title">Tableau de Bord</div>
+        <div class="header-subtitle"></div>
+    </div>
+    <div class="search">
+        <i class="fas fa-search" style="font-size:.8rem"></i>
+        Rechercher... <kbd style="background:var(--surface3);padding:2px 5px;border-radius:4px;font-size:.7rem;margin-left:8px;color:var(--text3)">⌘K</kbd>
+    </div>
+    <div class="header-actions">
+        <div class="status-bar">
+            <div class="pulse"></div>
+            Système en ligne · 8 bus actifs
+        </div>
+        <a href="?page=alertes" class="icon-btn">
+            <i class="fas fa-bell"></i>
+            <span class="notif-dot"></span>
+        </a>
+        <div class="icon-btn">
+            <i class="fas fa-sync-alt"></i>
+        </div>
+    </div>
+</header>
+
+    <div class="content-container">
+        <div class="content active" id="page-bus">
+        <div class="section-header">
+      <div><div class="section-title">Gestion des Bus</div>
+          <div class="section-subtitle">1 bus enregistrés · 0 actifs</div>
+      </div>
+      <button class="btn btn-primary" onclick="document.getElementById('modal-bus').classList.add('show')"><i class="fas fa-plus"></i> Ajouter Bus</button>
+    </div>
+    <div class="card">
+      <div style="display:flex;gap:12px;margin-bottom:18px;flex-wrap:wrap">
+        <input class="form-control" style="max-width:260px" placeholder="Rechercher un bus..." id="bus-search">
+        <select class="form-control" style="max-width:160px" id="bus-driver-filter">
+          <option value="">Tous les chauffeurs</option>
+                  </select>
+      </div>
+      <div id="bus-table-wrap">
+        <div class="table-wrap"><table>
+          <thead><tr><th>Bus</th><th>Chauffeur</th><th>Plaque</th><th>Élèves</th><th>Capacité</th><th>Modèle</th><th>Actions</th></tr></thead>
+          <tbody>
+                                        <tr data-bus-id="1" data-bus-driver="">
+                <td><div style="display:flex;align-items:center;gap:10px">
+                  <div class="bus-num" style="background:#3b82f622;color:#3b82f6">1</div>
+                  <span style="font-weight:600">Bus 1</span></div></td>
+                <td> </td>
+                <td style="color:var(--text2);font-size:.8rem">TN-3.032</td>
+                <td><span style="font-weight:600">0</span></td>
+                <td>45</td>
+                <td>mercedes</td>
+                <td><div style="display:flex;gap:6px">
+                  <button class="btn btn-secondary btn-sm"><i class="fas fa-eye"></i></button>
+                  <button class="btn btn-secondary btn-sm"><i class="fas fa-edit"></i></button>
+                  <button class="btn btn-danger btn-sm"><i class="fas fa-trash"></i></button>
+                </div></td>
+              </tr>
+                                    </tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+// pass PHP data into javascript for existing frontend logic
+window.buses = [{"idBus":1,"immatriculation":"TN-3.032","numbus":1,"capacite":45,"modele":"mercedes","idchauffeur":null,"driver":null,"driver_prenom":null,"driver_email":null,"students":0}];
+console.log('bus.php delivered buses count', 1);
+
+// simple client-side search and filter
+document.getElementById('bus-search') && document.getElementById('bus-search').addEventListener('input', function() {
+  const query = this.value.toLowerCase();
+  const dfilter = document.getElementById('bus-driver-filter').value;
+  const rows = document.querySelectorAll('#bus-table-wrap tr[data-bus-id]');
+  rows.forEach(row => {
+    const matches = row.textContent.toLowerCase().includes(query);
+    const driverId = row.dataset.busDriver;
+    const dshow = dfilter === '' || driverId === dfilter;
+    row.style.display = (matches && dshow) ? '' : 'none';
+  });
+});
+
+document.getElementById('bus-driver-filter') && document.getElementById('bus-driver-filter').addEventListener('change', function() {
+  const query = (document.getElementById('bus-search') || {}).value.toLowerCase() || '';
+  const dfilter = this.value;
+  const rows = document.querySelectorAll('#bus-table-wrap tr[data-bus-id]');
+  rows.forEach(row => {
+    const matches = query === '' || row.textContent.toLowerCase().includes(query);
+    const driverId = row.dataset.busDriver;
+    const dshow = dfilter === '' || driverId === dfilter;
+    row.style.display = (matches && dshow) ? '' : 'none';
+  });
+});
+</script>
+    </div>
+</div>
+
+<!-- bus modal -->
+<div class="overlay" id="modal-bus">
+  <div class="modal">
+    <form method="post">
+    <div class="modal-header">
+      <div class="modal-title">Ajouter un Bus</div>
+      <button type="button" class="modal-close" onclick="document.getElementById('modal-bus').classList.remove('show')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Numéro de bus</label><input type="number" name="numbus" class="form-control" placeholder="Ex: 01" required></div>
+        <div class="form-group"><label class="form-label">Immatriculation</label><input name="immatriculation" class="form-control" placeholder="Ex: TN-1234-AB" required></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Capacité (places)</label><input type="number" name="capacite" class="form-control" value="45"></div>
+        <div class="form-group"><label class="form-label">Modèle du véhicule</label><input name="modele" class="form-control" placeholder="Ex: Mercedes Sprinter"></div>
+      </div>
+      <div class="form-group"><label class="form-label">Chauffeur assigné</label>
+        <select name="driver" class="form-control">
+          <option value="">-- Sélectionner --</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-bus').classList.remove('show')">Annuler</button>
+      <button type="submit" name="add_bus" class="btn btn-primary"><i class="fas fa-save"></i> Enregistrer</button>
+    </div>
+    </form>
+  </div>
+</div>
+
+<script>
+// populate driver dropdown from window.drivers set by page
+const driverSelect = document.querySelector('#modal-bus select[name="driver"]');
+if (driverSelect && window.drivers && Array.isArray(window.drivers)) {
+  window.drivers.forEach(d => {
+    const opt = document.createElement('option');
+    opt.value = d.idchauffeur;
+    opt.textContent = (d.prenomchauffeur || '') + ' ' + (d.nomchauffeur || '');
+    driverSelect.appendChild(opt);
+  });
+}
+</script>
+<!-- report export modal -->
+<div class="overlay" id="modal-rapport">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Exporter Rapport</div>
+      <button class="modal-close" onclick="document.getElementById('modal-rapport').classList.remove('show')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group"><label class="form-label">Type de rapport</label>
+        <select class="form-control"><option>Présence journalière</option><option>Éco-conduite</option><option>Engagement pédagogique</option><option>Rapport complet</option></select>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Date début</label><input type="date" class="form-control" value="2026-02-01"></div>
+        <div class="form-group"><label class="form-label">Date fin</label><input type="date" class="form-control" value="2026-02-18"></div>
+      </div>
+      <div class="form-group"><label class="form-label">Format</label>
+        <div style="display:flex;gap:12px;margin-top:8px">
+          <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="radio" name="fmt" checked> PDF</label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="radio" name="fmt"> Excel</label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="radio" name="fmt"> CSV</label>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="document.getElementById('modal-rapport').classList.remove('show')">Annuler</button>
+      <button class="btn btn-primary"><i class="fas fa-download"></i> Générer & Télécharger</button>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="modal-eleve">
+  <div class="modal">
+    <form method="post">
+    <div class="modal-header">
+      <div class="modal-title">Ajouter un Élève</div>
+      <button type="button" class="modal-close" onclick="document.getElementById('modal-eleve').classList.remove('show')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Prénom</label><input name="prenom" class="form-control" placeholder="Prénom"></div>
+        <div class="form-group"><label class="form-label">Nom</label><input name="nom" class="form-control" placeholder="Nom de famille"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Classe</label><select name="classe" class="form-control"><option>CP</option><option>CE1</option><option>CE2</option><option>CM1</option><option>CM2</option></select></div>
+        <div class="form-group"><label class="form-label">Date de naissance</label><input type="date" name="birth" class="form-control"></div>
+      </div>
+      <div class="form-group"><label class="form-label">ID carte RFID</label><input name="rfid" class="form-control" placeholder="Ex: A3F2B1C9"></div>
+      <div class="form-group"><label class="form-label">Bus assigné</label><select name="bus" class="form-control">
+          <option value="">-- Sélectionner --</option>
+                                    <option value="1">Bus 1</option>
+                              </select></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Nom du parent</label><input name="parent" class="form-control" placeholder="Nom complet"></div>
+        <div class="form-group"><label class="form-label">Téléphone parent</label><input name="parent_phone" class="form-control" placeholder="+216 XX XXX XXX"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-eleve').classList.remove('show')">Annuler</button>
+      <button type="submit" name="add_eleve" class="btn btn-primary"><i class="fas fa-save"></i> Enregistrer</button>
+    </div>
+    </form>
+  </div>
+</div><div class="overlay" id="modal-chauffeur">
+  <div class="modal">
+    <form method="post">
+    <div class="modal-header">
+      <div class="modal-title">Ajouter un Chauffeur</div>
+      <button type="button" class="modal-close" onclick="document.getElementById('modal-chauffeur').classList.remove('show')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Prénom</label><input name="prenom" class="form-control" placeholder="Prénom" required></div>
+        <div class="form-group"><label class="form-label">Nom</label><input name="nom" class="form-control" placeholder="Nom" required></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">N° Permis</label><input name="permis" class="form-control" placeholder="Numéro de permis"></div>
+        <div class="form-group"><label class="form-label">Téléphone</label><input name="phone" class="form-control" placeholder="+216 XX XXX XXX"></div>
+      </div>
+      <div class="form-group"><label class="form-label">Email (accès application)</label><input name="email" class="form-control" type="email" placeholder="chauffeur@ecole.edu" required></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-chauffeur').classList.remove('show')">Annuler</button>
+      <button type="submit" name="add_chauffeur" class="btn btn-primary"><i class="fas fa-save"></i> Enregistrer</button>
+    </div>
+    </form>
+  </div>
+</div><div class="overlay" id="modal-geo">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Nouvelle Zone Géofencing</div>
+      <button class="modal-close" onclick="document.getElementById('modal-geo').classList.remove('show')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group"><label class="form-label">Nom du lieu</label><input class="form-control" placeholder="Ex: Musée du Bardo"></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Latitude</label><input class="form-control" placeholder="36.8065"></div>
+        <div class="form-group"><label class="form-label">Longitude</label><input class="form-control" placeholder="10.1815"></div>
+      </div>
+      <div class="form-group"><label class="form-label">Rayon de déclenchement (mètres)</label><input class="form-control" type="number" value="200"></div>
+      <div class="form-group"><label class="form-label">Type de contenu associé</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">
+          <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="checkbox" checked> Audio descriptif</label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="checkbox" checked> Quiz interactif</label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="checkbox"> Vidéo pédagogique</label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="checkbox" checked> Fiche PDF</label>
+        </div>
+      </div>
+      <div class="form-group"><label class="form-label">Description pédagogique</label><textarea class="form-control" rows="3" placeholder="Description du contenu qui sera envoyé aux élèves..."></textarea></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="document.getElementById('modal-geo').classList.remove('show')">Annuler</button>
+      <button class="btn btn-primary"><i class="fas fa-save"></i> Créer la zone</button>
+    </div>
+  </div>
+</div>
+<!-- footer scripts -->
+<script src="assets/js/app.js?v=1771809826"></script>
+<!-- additional per–page scripts could be included here -->
+</body>
+</html>

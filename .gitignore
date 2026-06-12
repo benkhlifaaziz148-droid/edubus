@@ -1,0 +1,6 @@
+# Local secrets / environment
+config/mqtt.php
+config/llm.php
+
+# Runtime uploads
+uploads/
