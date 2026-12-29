@@ -37,6 +37,11 @@ if ($email === '' || $password === '') {
     exit;
 }
 
+require_once __DIR__ . '/../includes/core.php';
+if (eb_throttled($email)) {
+    eb_json(['success' => false, 'message' => 'Trop de tentatives. Réessayez dans 10 minutes.'], 429);
+}
+
 function buildDisplayName(array $row, ?string $nomCol = null, ?string $prenomCol = null, ?string $fallbackCol = null): string {
     $nom = ($nomCol && isset($row[$nomCol])) ? trim((string)$row[$nomCol]) : '';
     $prenom = ($prenomCol && isset($row[$prenomCol])) ? trim((string)$row[$prenomCol]) : '';
@@ -74,8 +79,13 @@ function tryLogin(
     if (!$row) return null;
     $stored = $row[$passCol] ?? '';
     if (!is_string($stored) || $stored === '') return null;
-    $ok = password_verify($GLOBALS['password'], $stored) || hash_equals($stored, $GLOBALS['password']);
+    $ok = password_verify($GLOBALS['password'], $stored)
+        || (!password_get_info($stored)['algo'] && hash_equals($stored, $GLOBALS['password']));
     if (!$ok) return null;
+    // Ancien mot de passe stocké en clair : on le remplace par son empreinte
+    if (password_get_info($stored)['algo'] === null || password_get_info($stored)['algo'] === 0) {
+        $pdo->prepare("UPDATE `$table` SET `$passCol` = ? WHERE `$idCol` = ?")->execute([password_hash($GLOBALS['password'], PASSWORD_DEFAULT), $row[$idCol]]);
+    }
 
     $displayName = buildDisplayName($row, $nomCol, $prenomCol, $fallbackNameCol);
 
@@ -124,8 +134,30 @@ if (!$result) {
     );
 }
 
+if (!$result) {
+    $result = tryLogin(
+        $pdo,
+        'admin',
+        'email',
+        'password',
+        'admin',
+        'idAdmin',
+        'nomadmin',
+        null,
+        'nomadmin'
+    );
+}
+
 if ($result) {
+    eb_throttle_clear($email);
+    if ($result['role'] === 'eleve') {
+        // L'application n'affiche que le bus de l'élève
+        $b = $pdo->prepare('SELECT b.numbus FROM eleve e JOIN bus b ON b.idBus = e.idBus WHERE e.idEleve = ?');
+        $b->execute([$result['id']]);
+        $result['bus'] = $b->fetchColumn() ?: null;
+    }
     echo json_encode($result);
 } else {
+    eb_throttle_fail($email);
     echo json_encode(['success' => false, 'message' => 'Identifiants invalides']);
 }

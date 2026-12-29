@@ -1,29 +1,33 @@
 <!-- report export modal -->
 <div class="overlay" id="modal-rapport">
-  <div class="modal">
+  <form class="modal" method="get" action="export.php">
     <div class="modal-header">
-      <div class="modal-title">Exporter Rapport</div>
-      <button class="modal-close" onclick="document.getElementById('modal-rapport').classList.remove('show')"><i class="fas fa-times"></i></button>
+      <div class="modal-title">Exporter un rapport</div>
+      <button type="button" class="modal-close" onclick="document.getElementById('modal-rapport').classList.remove('show')"><i class="fas fa-times"></i></button>
     </div>
     <div class="modal-body">
-      <div class="form-group"><label class="form-label">Type de rapport</label>
-        <select class="form-control"><option>Présence journalière</option><option>Éco-conduite</option><option>Engagement pédagogique</option><option>Rapport complet</option></select>
+      <div class="form-group"><label class="form-label" for="rapport-type">Type de rapport</label>
+        <select class="form-control" id="rapport-type" name="type">
+          <option value="presence">Présence</option>
+          <option value="eco">Éco-conduite</option>
+          <option value="education">Suivi pédagogique</option>
+          <option value="complet">Rapport complet</option>
+        </select>
       </div>
       <div class="form-row">
-        <div class="form-group"><label class="form-label">Date début</label><input type="date" class="form-control" value="2026-02-01"></div>
-        <div class="form-group"><label class="form-label">Date fin</label><input type="date" class="form-control" value="2026-02-18"></div>
+        <div class="form-group"><label class="form-label" for="rapport-from">Date début</label><input type="date" class="form-control" id="rapport-from" name="from" value="<?= date('Y-m-01') ?>" required></div>
+        <div class="form-group"><label class="form-label" for="rapport-to">Date fin</label><input type="date" class="form-control" id="rapport-to" name="to" value="<?= date('Y-m-d') ?>" required></div>
       </div>
-      <div class="form-group"><label class="form-label">Format</label>
-        <div style="display:flex;gap:12px;margin-top:8px">
-          <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="radio" name="fmt" checked> PDF</label>
-          <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="radio" name="fmt"> Excel</label>
-          <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="radio" name="fmt"> CSV</label>
+      <div class="form-group"><span class="form-label">Format</span>
+        <div style="display:flex;gap:16px;margin-top:8px;font-size:.875rem">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="radio" name="format" value="pdf" checked> PDF</label>
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="radio" name="format" value="csv"> CSV (Excel)</label>
         </div>
       </div>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-secondary" onclick="document.getElementById('modal-rapport').classList.remove('show')">Annuler</button>
-      <button class="btn btn-primary"><i class="fas fa-download"></i> Générer & Télécharger</button>
+      <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-rapport').classList.remove('show')">Annuler</button>
+      <button class="btn btn-primary"><i class="fas fa-download"></i> Télécharger</button>
     </div>
-  </div>
+  </form>
 </div>

@@ -1,6 +1,7 @@
 <?php
 // Education portal page - cours list from database
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/stats.php';
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -25,7 +26,10 @@ if (!empty($_SESSION['flash_error'])) {
 }
 
 try {
-    $stmt = $pdo->query('SELECT * FROM cours');
+    $stmt = $pdo->query('SELECT c.*, (SELECT COUNT(*) FROM quiz q WHERE q.idCours = c.idCours) AS nb_quiz,
+        (SELECT COUNT(DISTINCT v.idEleve) FROM consultation_cours v WHERE v.idCours = c.idCours) AS lecteurs,
+        (SELECT COALESCE(SUM(v.tempsConsulteMin), 0) FROM consultation_cours v WHERE v.idCours = c.idCours) AS minutes
+        FROM cours c ORDER BY c.dateAjout DESC, c.idCours DESC');
     $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $e) {
     error_log('Failed loading cours: ' . $e->getMessage());
@@ -63,6 +67,8 @@ $statCoursDispo = 0;
 $statQuizComplets = 0;
 $statTauxEngag = 0;
 $statAvgScore = 0;
+$topEleves = [];
+$classData = [];
 
 if (isset($pdo)) {
     try {
@@ -85,7 +91,29 @@ if (isset($pdo)) {
                 $statAvgScore = round((float)$assignStats['avg_score_5'], 1);
             }
         }
-    } catch (PDOException $e) {}
+        
+        // Élèves les plus actifs (quiz et lecture des cours)
+        $topEleves = array_slice(array_values(array_filter(eb_education_report($pdo, '2000-01-01', date('Y-m-d')),
+            static fn($r) => $r['quiz_completes'] > 0 || $r['temps_min'] > 0)), 0, 10);
+
+        // Fetch CLASS ENGAGEMENT DATA for chart
+        $classDataStmt = $pdo->query("
+            SELECT 
+                e.classe,
+                COUNT(DISTINCT e.idEleve) as total_students,
+                COUNT(DISTINCT CASE WHEN qa.status = 'completed' THEN e.idEleve END) as engaged_students,
+                AVG(CASE WHEN qa.status = 'completed' AND qa.total > 0 THEN (qa.score * 5.0 / qa.total) ELSE NULL END) as avg_score_5
+            FROM eleve e
+            LEFT JOIN quiz_assignments qa ON e.idEleve = qa.idEleve
+            WHERE e.classe IS NOT NULL AND e.classe != ''
+            GROUP BY e.classe
+            ORDER BY e.classe ASC
+        ");
+        $classData = $classDataStmt->fetchAll(PDO::FETCH_ASSOC);
+        
+    } catch (PDOException $e) {
+        error_log('Failed loading education stats: ' . $e->getMessage());
+    }
 }
 ?>
 <div class="content<?= (isset($currentPage) && $currentPage==='education') ? ' active' : '' ?>" id="page-education">
@@ -130,9 +158,9 @@ if (isset($pdo)) {
       </div>
       <div class="stat-card">
         <div class="stat-icon" style="background:rgba(245,158,11,.15);color:var(--warning)"><i class="fas fa-star"></i></div>
-        <div class="stat-num"><?= number_format($statAvgScore, 1) ?></div>
+        <div class="stat-num"><?= $statQuizComplets ? number_format($statAvgScore, 1, ',', '') : '—' ?></div>
         <div class="stat-label">Score moyen des quiz</div>
-        <div class="stat-change">/5 — Excellent niveau</div>
+        <div class="stat-change">sur 5</div>
       </div>
     </div>
 
@@ -169,56 +197,26 @@ if (isset($pdo)) {
           <div style="padding:16px;color:var(--text2);font-size:.9rem">
             Aucun cours enregistré dans la table <code>cours</code>.
           </div>
-        <?php else:
-          // determine columns either from data or from metadata
-          if (!empty($courses)) {
-              $columns = array_keys($courses[0]);
-          } elseif (!empty($coursColumns)) {
-              $columns = array_map(function($c) { return $c['Field']; }, $coursColumns);
-          } else {
-              $columns = [];
-          }
-        ?>
-          <div class="table-wrap" style="max-height:360px;overflow:auto">
+        <?php else: ?>
+          <div class="table-wrap" style="max-height:460px;overflow:auto">
             <table>
-              <thead>
-                <tr>
-                  <?php foreach ($columns as $col): ?>
-                    <th><?= htmlspecialchars($col) ?></th>
-                  <?php endforeach; ?>
-                  <?php if ($coursPkField): ?>
-                    <th>Actions</th>
-                  <?php endif; ?>
-                </tr>
-              </thead>
+              <thead><tr><th>Titre</th><th>Type</th><th>Description</th><th>Quiz</th><th>Lecture</th><th>Ajouté le</th><th>Actions</th></tr></thead>
               <tbody>
-                <?php foreach ($courses as $row): ?>
+                <?php foreach ($courses as $row): $idc = (int)$row['idCours']; ?>
                   <tr>
-                    <?php foreach ($columns as $col): ?>
-                      <td style="font-size:.85rem;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                        <?php if ($col === 'fichier' && !empty($row[$col])): ?>
-                          <a href="uploads/cours/<?= htmlspecialchars($row[$col]) ?>" target="_blank" style="color:var(--accent1);text-decoration:none">
-                            <i class="fas fa-file"></i> <?= htmlspecialchars($row[$col]) ?>
-                          </a>
-                        <?php elseif ($col === 'dateAjout' && !empty($row[$col])): ?>
-                          <?= date('d/m/Y H:i', strtotime($row[$col])) ?>
-                        <?php else: ?>
-                          <?= htmlspecialchars((string)($row[$col] ?? '')) ?>
-                        <?php endif; ?>
-                      </td>
-                    <?php endforeach; ?>
-                    <?php if ($coursPkField && isset($row[$coursPkField])): ?>
-                      <td style="white-space:nowrap">
-                        <form method="post" style="display:inline">
-                          <input type="hidden" name="edit_cours" value="<?= htmlspecialchars((string)$row[$coursPkField]) ?>">
-                          <button type="submit" class="btn btn-secondary btn-sm"><i class="fas fa-edit"></i></button>
-                        </form>
-                        <form method="post" style="display:inline" onsubmit="return confirm('Supprimer ce cours ?');">
-                          <input type="hidden" name="delete_cours" value="<?= htmlspecialchars((string)$row[$coursPkField]) ?>">
-                          <button type="submit" class="btn btn-danger btn-sm"><i class="fas fa-trash"></i></button>
-                        </form>
-                      </td>
-                    <?php endif; ?>
+                    <td style="font-weight:600"><a href="api/cours_download.php?id=<?= $idc ?>" target="_blank" style="color:var(--accent);text-decoration:none"><?= eb_h($row['titre']) ?></a></td>
+                    <td><span class="badge blue"><?= eb_h(strtoupper($row['typeContenu'])) ?></span></td>
+                    <td style="font-size:.82rem;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><?= eb_h(mb_substr((string)$row['description'], 0, 160)) ?></td>
+                    <td><?= (int)$row['nb_quiz'] ?></td>
+                    <td style="font-size:.82rem;white-space:nowrap"><?= (int)$row['lecteurs'] ?> élève(s) · <?= round($row['minutes']) ?> min</td>
+                    <td style="font-size:.82rem"><?= $row['dateAjout'] ? date('d/m/Y H:i', strtotime($row['dateAjout'])) : '—' ?></td>
+                    <td style="white-space:nowrap">
+                      <a class="btn btn-secondary btn-sm" href="?page=education&edit=<?= $idc ?>" title="Modifier"><i class="fas fa-edit"></i></a>
+                      <form method="post" style="display:inline" onsubmit="return confirm('Supprimer ce cours ?');">
+                        <input type="hidden" name="delete_cours" value="<?= $idc ?>">
+                        <button type="submit" class="btn btn-danger btn-sm" title="Supprimer"><i class="fas fa-trash"></i></button>
+                      </form>
+                    </td>
                   </tr>
                 <?php endforeach; ?>
               </tbody>
@@ -239,3 +237,7 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 <?php endif; ?>
+<script>
+window.topEleves = <?= eb_js($topEleves) ?>;
+window.educationClassData = <?= eb_js($classData) ?>;
+</script>

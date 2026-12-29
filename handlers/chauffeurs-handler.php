@@ -1,6 +1,8 @@
 <?php
 // Chauffeurs POST handler - process before any HTML output
 require_once __DIR__ . "/../db.php";
+require_once __DIR__ . '/../includes/core.php';
+eb_require_admin_json();
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -38,18 +40,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_chauffeur'])) 
     $nom = $_POST['nom'] ?? '';
     $email = $_POST['email'] ?? '';
     $password = $_POST['password'] ?? '';
-    $busChoice = $_POST['bus'] ?: null;
+    $busChoice = ($_POST['bus'] ?? '') ?: null;
 
-    // clear any existing bus assignments for this driver
-    $pdo->prepare('UPDATE bus SET idchauffeur = NULL WHERE idchauffeur = :id')->execute([':id' => $driverId]);
-
-    if ($busChoice !== null) {
-        $busChoice = intval($busChoice);
-        $check = $pdo->prepare('SELECT 1 FROM bus WHERE idBus = :id');
-        $check->execute([':id' => $busChoice]);
-        if ($check->fetch()) {
-            $pdo->prepare('UPDATE bus SET idchauffeur = :did WHERE idBus = :bid')
-                ->execute([':did' => $driverId, ':bid' => $busChoice]);
+    if (trim($prenom) === '' || trim($nom) === '') {
+        $_SESSION['flash_error'] = 'Prénom et nom sont obligatoires.';
+        header('Location: ?page=chauffeurs');
+        exit;
+    }
+    if ($email !== '') {
+        $checkEmail = $pdo->prepare('SELECT 1 FROM chauffeur WHERE email_chauffeur = ? AND idchauffeur <> ?');
+        $checkEmail->execute([$email, $driverId]);
+        if ($checkEmail->fetchColumn()) {
+            $_SESSION['flash_error'] = 'Cet email est déjà utilisé.';
+            header('Location: ?page=chauffeurs');
+            exit;
         }
     }
 
@@ -58,7 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_chauffeur'])) 
         $params = [
             ':prenom' => $prenom,
             ':nom' => $nom,
-            ':email' => $email,
+            ':email' => $email ?: null,
             ':id' => $driverId,
         ];
         if ($password !== '') {
@@ -66,9 +70,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_chauffeur'])) 
             $updateFields .= ', password_chauffeur = :pwd';
         }
         $update = $pdo->prepare('UPDATE chauffeur SET ' . $updateFields . ' WHERE idchauffeur = :id');
+        $pdo->beginTransaction();
         $update->execute($params);
+        // clear any existing bus assignments for this driver
+        $pdo->prepare('UPDATE bus SET idchauffeur = NULL WHERE idchauffeur = :id')->execute([':id' => $driverId]);
+
+        if ($busChoice !== null) {
+            $busChoice = intval($busChoice);
+            $check = $pdo->prepare('SELECT 1 FROM bus WHERE idBus = :id');
+            $check->execute([':id' => $busChoice]);
+            if ($check->fetch()) {
+                $pdo->prepare('UPDATE bus SET idchauffeur = :did WHERE idBus = :bid')
+                    ->execute([':did' => $driverId, ':bid' => $busChoice]);
+            }
+        }
+        $pdo->commit();
         $_SESSION['flash_success'] = 'Chauffeur modifié avec succès !';
     } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         error_log('Failed updating chauffeur: '.$e->getMessage());
         $_SESSION['flash_error'] = 'Erreur lors de la modification du chauffeur.';
     }
@@ -82,7 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_chauffeur'])) {
     $nom = $_POST['nom'] ?? '';
     $email = $_POST['email'] ?? '';
     $password = $_POST['password'] ?? '';
-    $busChoice = $_POST['bus'] ?: null;
+    $busChoice = ($_POST['bus'] ?? '') ?: null;
 
     // Validation
     if (empty($prenom) || empty($nom)) {

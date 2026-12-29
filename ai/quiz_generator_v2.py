@@ -11,11 +11,11 @@ Supported inputs:
 
 Modes:
 - heuristic (no external AI)
-- llm (OpenAI-compatible Chat Completions API)
+- llm (OpenAI-compatible Chat Completions API or Gemini)
 - auto (llm if API key exists, else heuristic)
 
 Configuration via env:
-- EDUBUS_LLM_PROVIDER: openai|openrouter
+- EDUBUS_LLM_PROVIDER: openai|openrouter|gemini
 - EDUBUS_OPENAI_API_KEY
 - EDUBUS_OPENAI_MODEL
 - EDUBUS_OPENAI_BASE_URL
@@ -44,6 +44,11 @@ try:
     import requests  # type: ignore
 except Exception:  # pragma: no cover
     requests = None
+
+try:
+    from google import genai
+except Exception:
+    genai = None
 
 
 STOPWORDS_FR = {
@@ -353,6 +358,29 @@ def call_chat_completions(
     max_tokens: int = 900,
     timeout_s: int = 60,
 ) -> str:
+    if provider == "gemini":
+        if not genai:
+            raise QuizGenError("Gemini support requires google-genai. Install with: pip install google-genai")
+        try:
+            client = genai.Client(api_key=api_key)
+            # Combine messages into a single prompt
+            prompt_parts = []
+            for msg in messages:
+                role = msg.get("role", "")
+                content = msg.get("content", "")
+                if role == "system":
+                    prompt_parts.append(f"[SYSTEM] {content}")
+                else:
+                    prompt_parts.append(content)
+            full_prompt = "\n\n".join(prompt_parts)
+            response = client.models.generate_content(
+                model=model,
+                contents=full_prompt,
+            )
+            return str(response.text)
+        except Exception as e:
+            raise QuizGenError(f"Gemini request failed: {e}") from e
+
     base = base_url.rstrip("/")
     if base.endswith("/v1"):
         url = base + "/chat/completions"
@@ -744,7 +772,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         default="auto",
         help="Generation mode: auto (llm if key exists), heuristic, or llm",
     )
-    p.add_argument("--model", default=None, help="LLM model name (OpenAI-compatible)")
+    p.add_argument("--model", default=None, help="LLM model name (OpenAI-compatible or Gemini)")
     p.add_argument("--base-url", dest="base_url", default=None, help="LLM base URL")
     args = p.parse_args(argv)
 
@@ -755,13 +783,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         text, ext = read_text_from_file(args.file)
 
-        provider = (_env("EDUBUS_LLM_PROVIDER") or "openai").strip().lower()
+        provider = (_env("EDUBUS_LLM_PROVIDER") or "gemini").strip().lower()
         api_key = _env("EDUBUS_OPENAI_API_KEY") or _env("OPENAI_API_KEY")
 
-        default_base = "https://openrouter.ai/api/v1" if provider == "openrouter" else "https://api.openai.com"
-        base_url = args.base_url or _env("EDUBUS_OPENAI_BASE_URL") or _env("OPENAI_BASE_URL") or default_base
+        if provider == "gemini":
+            default_base = "https://generativelanguage.googleapis.com/v1beta/openai"
+            default_model = "gemini-2.5-flash"
+        elif provider == "openrouter":
+            default_base = "https://openrouter.ai/api/v1"
+            default_model = "openai/gpt-4o-mini"
+        else:
+            default_base = "https://api.openai.com"
+            default_model = "gpt-4o-mini"
 
-        default_model = "openai/gpt-4o-mini" if provider == "openrouter" else "gpt-4o-mini"
+        base_url = args.base_url or _env("EDUBUS_OPENAI_BASE_URL") or _env("OPENAI_BASE_URL") or default_base
         model = args.model or _env("EDUBUS_OPENAI_MODEL") or _env("OPENAI_MODEL") or default_model
 
         use_llm = (args.mode == "llm") or (args.mode == "auto" and api_key is not None)

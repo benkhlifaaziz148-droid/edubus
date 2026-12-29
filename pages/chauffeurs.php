@@ -14,73 +14,6 @@ function initials($name) {
     return strtoupper(substr($name, 0, 1)) . strtoupper(substr(strrchr($name, ' ') ?: $name, 1, 1));
 }
 
-// if edit_chauffeur is in POST, redirect with get param
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['edit_chauffeur'])) {
-    $driverId = intval($_POST['edit_chauffeur']);
-    header('Location: ?page=chauffeurs&edit='.$driverId);
-    exit;
-}
-
-$editDriver = null;
-$driverBusId = null;
-if (!empty($_GET['edit']) && is_numeric($_GET['edit'])) {
-    $stmt = $pdo->prepare('SELECT * FROM chauffeur WHERE idchauffeur = :id');
-    $stmt->execute([':id' => intval($_GET['edit'])]);
-    $editDriver = $stmt->fetch(PDO::FETCH_ASSOC);
-    if ($editDriver) {
-        $bstmt = $pdo->prepare('SELECT idBus FROM bus WHERE idchauffeur = :id LIMIT 1');
-        $bstmt->execute([':id' => $editDriver['idchauffeur']]);
-        $driverBusId = $bstmt->fetchColumn();
-    }
-}
-
-// make list of buses for the dropdown
-$busStmt = $pdo->query('SELECT idBus, numbus FROM bus ORDER BY numbus');
-$buses = $busStmt->fetchAll(PDO::FETCH_ASSOC);
-
-
-// handle DELETE driver
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_chauffeur'])) {
-    $driverId = intval($_POST['delete_chauffeur']);
-    try {
-        // first, unassign from buses
-        $pdo->prepare('UPDATE bus SET idchauffeur = NULL WHERE idchauffeur = :id')->execute([':id' => $driverId]);
-        // then delete the driver
-        $stmt = $pdo->prepare('DELETE FROM chauffeur WHERE idchauffeur = :id');
-        $stmt->execute([':id' => $driverId]);
-        $_SESSION['flash_success'] = 'Chauffeur supprimé avec succès !';
-    } catch (PDOException $e) {
-        error_log('Failed deleting chauffeur: '.$e->getMessage());
-    }
-    header('Location: ?page=chauffeurs');
-    exit;
-}
-
-// Handler moved to handlers/chauffeurs-handler.php to process POST before HTML output
-
-// Fetch flash messages
-$successMessage = null;
-$errorMessage = null;
-if (!empty($_SESSION['flash_success'])) {
-    $successMessage = $_SESSION['flash_success'];
-    unset($_SESSION['flash_success']);
-}
-if (!empty($_SESSION['flash_error'])) {
-    $errorMessage = $_SESSION['flash_error'];
-    unset($_SESSION['flash_error']);
-}
-
-// Fetch drivers list with bus count
-$driversStmt = $pdo->query(
-    'SELECT c.*, COUNT(b.idBus) AS buses
-     FROM chauffeur c
-     LEFT JOIN bus b ON c.idchauffeur = b.idchauffeur
-     GROUP BY c.idchauffeur
-     ORDER BY c.nomchauffeur, c.prenomchauffeur'
-);
-$drivers = $driversStmt->fetchAll(PDO::FETCH_ASSOC);
-$totalDrivers = count($drivers);
-
 $editDriver = null;
 $driverBusId = null;
 if (!empty($_GET['edit']) && is_numeric($_GET['edit'])) {
@@ -97,6 +30,27 @@ if (!empty($_GET['edit']) && is_numeric($_GET['edit'])) {
 // make list of buses for the dropdown
 $busStmt = $pdo->query('SELECT idBus, numbus FROM bus ORDER BY numbus');
 $buses = $busStmt->fetchAll(PDO::FETCH_ASSOC);
+
+$successMessage = null;
+$errorMessage = null;
+if (!empty($_SESSION['flash_success'])) {
+    $successMessage = $_SESSION['flash_success'];
+    unset($_SESSION['flash_success']);
+}
+if (!empty($_SESSION['flash_error'])) {
+    $errorMessage = $_SESSION['flash_error'];
+    unset($_SESSION['flash_error']);
+}
+
+$driversStmt = $pdo->query(
+    'SELECT c.*, COUNT(b.idBus) AS buses
+     FROM chauffeur c
+     LEFT JOIN bus b ON c.idchauffeur = b.idchauffeur
+     GROUP BY c.idchauffeur
+     ORDER BY c.nomchauffeur, c.prenomchauffeur'
+);
+$drivers = $driversStmt->fetchAll(PDO::FETCH_ASSOC);
+$totalDrivers = count($drivers);
 ?>
 <div class="content<?= (isset($currentPage) && $currentPage==='chauffeurs') ? ' active' : '' ?>" id="page-chauffeurs">
     <?php if (!empty($successMessage)): ?>

@@ -10,24 +10,32 @@
         <input type="hidden" name="update_eleve" value="<?= htmlspecialchars($editEleve['idEleve']) ?>">
       <?php endif; ?>
       <div class="form-row">
-        <div class="form-group"><label class="form-label">Prénom</label><input name="prenom" class="form-control" placeholder="Prénom" value="<?= htmlspecialchars($editEleve['prenomeleve'] ?? '') ?>"></div>
-        <div class="form-group"><label class="form-label">Nom</label><input name="nom" class="form-control" placeholder="Nom de famille" value="<?= htmlspecialchars($editEleve['nomeleve'] ?? '') ?>"></div>
+        <div class="form-group"><label class="form-label">Prénom</label><input name="prenom" required class="form-control" placeholder="Prénom" value="<?= htmlspecialchars($editEleve['prenomeleve'] ?? '') ?>"></div>
+        <div class="form-group"><label class="form-label">Nom</label><input name="nom" required class="form-control" placeholder="Nom de famille" value="<?= htmlspecialchars($editEleve['nomeleve'] ?? '') ?>"></div>
       </div>
       <div class="form-row">
         <div class="form-group"><label class="form-label">Email élève</label><input name="email" class="form-control" type="email" placeholder="eleve@ecole.edu" value="<?= htmlspecialchars($editEleve['email_eleve'] ?? '') ?>"></div>
         <div class="form-group"><label class="form-label">Mot de passe</label><input name="password" class="form-control" type="password" placeholder="<?= !empty($editEleve) ? '(laisser vide pour conserver le mot de passe)' : '' ?>"></div>
       </div>
       <div class="form-row">
-        <div class="form-group"><label class="form-label">Classe</label><select name="classe" class="form-control"><option value="CP">CP</option><option value="CE1">CE1</option><option value="CE2">CE2</option><option value="CM1">CM1</option><option value="CM2">CM2</option></select></div>
+        <div class="form-group"><label class="form-label">Classe</label><input name="classe" class="form-control" list="liste-classes" placeholder="Ex : 7B" value="<?= htmlspecialchars($editEleve['classe'] ?? '') ?>"><datalist id="liste-classes">
+          <?php
+          $defaultClasses = ['CP', 'CE1', 'CE2', 'CM1', 'CM2'];
+          $allClasses = array_unique(array_merge($defaultClasses, $classes ?? []));
+          sort($allClasses);
+          foreach ($allClasses as $cl): ?>
+            <option value="<?= htmlspecialchars($cl) ?>" <?php if (!empty($editEleve) && ($editEleve['classe'] ?? '') === $cl): ?>selected<?php endif; ?>><?= htmlspecialchars($cl) ?></option>
+          <?php endforeach; ?>
+        </datalist></div>
         <div class="form-group"><label class="form-label">Date de naissance</label><input type="date" name="birth" class="form-control" value="<?= htmlspecialchars($editEleve['datedenaissance'] ?? '') ?>"></div>
       </div>
       <div class="form-group"><label class="form-label">ID carte RFID</label>
         <select name="rfid" class="form-control">
           <option value="">-- Aucune --</option>
-          <?php foreach ($availableRfids as $code): ?>
+          <?php foreach ($availableRfids ?? [] as $code): ?>
             <option value="<?= htmlspecialchars($code) ?>" <?php if (!empty($editEleve) && $editEleve['rfidCode'] == $code): ?>selected<?php endif; ?>><?= htmlspecialchars($code) ?></option>
           <?php endforeach; ?>
-          <?php if (!empty($editEleve) && $editEleve['rfidCode'] && !in_array($editEleve['rfidCode'], $availableRfids)): ?>
+          <?php if (!empty($editEleve) && $editEleve['rfidCode'] && !in_array($editEleve['rfidCode'], $availableRfids ?? [])): ?>
             <option value="<?= htmlspecialchars($editEleve['rfidCode']) ?>" selected><?= htmlspecialchars($editEleve['rfidCode']) ?></option>
           <?php endif; ?>
         </select>
@@ -60,15 +68,3 @@
     </form>
   </div>
 </div>
-
-<script>
-// set selected value for classe dropdown on edit mode
-document.addEventListener('DOMContentLoaded', function() {
-  <?php if (!empty($editEleve)): ?>
-  const classeSelect = document.querySelector('#modal-eleve select[name="classe"]');
-  if (classeSelect) {
-    classeSelect.value = '<?= htmlspecialchars($editEleve['classe'] ?? '') ?>';
-  }
-  <?php endif; ?>
-});
-</script>

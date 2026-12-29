@@ -1,6 +1,8 @@
 <?php
 // Quiz POST handler - process before any HTML output
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/core.php';
+eb_require_admin_json();
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -17,6 +19,7 @@ function quiz_redirect(string $page = 'quiz'): void {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_quiz'])) {
     $idQuiz = (int)$_POST['delete_quiz'];
     try {
+        $pdo->prepare('DELETE FROM quiz_assignments WHERE idQuiz = :id')->execute([':id' => $idQuiz]);
         $stmt = $pdo->prepare('DELETE FROM quiz WHERE idQuiz = :id');
         $stmt->execute([':id' => $idQuiz]);
         $_SESSION['flash_success'] = 'Quiz supprimé avec succès.';
@@ -82,6 +85,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['assign_quiz'])) {
     quiz_redirect($redirect);
 }
 
+// unassign quiz from class or single student
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['unassign_quiz'])) {
+    $idQuiz = (int)($_POST['idQuiz'] ?? 0);
+    $classe = trim((string)($_POST['classe'] ?? ''));
+    $idEleve = (int)($_POST['idEleve'] ?? 0);
+
+    if ($idQuiz <= 0) {
+        $_SESSION['flash_error'] = 'Veuillez sélectionner un quiz.';
+        quiz_redirect($redirect);
+    }
+
+    try {
+        if ($idEleve > 0) {
+            $stmt = $pdo->prepare('DELETE FROM quiz_assignments WHERE idQuiz = :q AND idEleve = :e');
+            $stmt->execute([':q' => $idQuiz, ':e' => $idEleve]);
+            $_SESSION['flash_success'] = 'Assignation supprimée pour cet élève.';
+        } elseif ($classe !== '') {
+            $stmt = $pdo->prepare(
+                'DELETE qa FROM quiz_assignments qa
+                 INNER JOIN eleve e ON e.idEleve = qa.idEleve
+                 WHERE qa.idQuiz = :q AND e.classe = :c'
+            );
+            $stmt->execute([':q' => $idQuiz, ':c' => $classe]);
+            $_SESSION['flash_success'] = "Assignations supprimées pour la classe {$classe}.";
+        } else {
+            $_SESSION['flash_error'] = 'Sélectionnez une classe ou un élève.';
+        }
+    } catch (PDOException $e) {
+        error_log('Failed unassigning quiz: ' . $e->getMessage());
+        $_SESSION['flash_error'] = 'Erreur lors de la suppression des assignations.';
+    }
+
+    quiz_redirect($redirect);
+}
+
 // create or update quiz
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['add_quiz']) || isset($_POST['update_quiz']))) {
     $idQuiz = isset($_POST['update_quiz']) ? (int)$_POST['update_quiz'] : 0;
@@ -113,6 +151,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['add_quiz']) || isset
         quiz_redirect($redirect);
     }
 
+    $clean = eb_quiz_questions($decoded);
+    if (count($clean) !== count($decoded['questions'])) {
+        $_SESSION['flash_error'] = 'Chaque question doit avoir un texte, au moins 2 choix et une bonne réponse.';
+        quiz_redirect($redirect);
+    }
+
+    $decoded['questions'] = $clean;
     $questionsJson = json_encode($decoded, JSON_UNESCAPED_UNICODE);
 
     try {

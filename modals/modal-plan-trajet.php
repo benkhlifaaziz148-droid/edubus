@@ -29,14 +29,12 @@ if (isset($editTrajet) && !empty($editTrajet)) {
   <div class="modal" style="max-width:600px">
     <div class="modal-header">
       <div class="modal-title"><i class="fas fa-route"></i> <?php echo $isEditTrajet ? "Modifier le Trajet" : "Planifier un Trajet"; ?></div>
-      <button type="button" class="modal-close" onclick="document.getElementById('modal-plan-trajet').classList.remove('show'); if(window.cancelRoutePlanning) window.cancelRoutePlanning();">
+      <button type="button" class="modal-close" onclick="document.getElementById('modal-plan-trajet').classList.remove('show');">
         <i class="fas fa-times"></i>
       </button>
     </div>
     <form method="post" id="route-form">
     <div class="modal-body">
-      <div id="route-instruction" style="padding:12px;background:var(--surface2);border-radius:8px;margin-bottom:16px;font-size:.9rem;color:var(--text2);text-align:center"></div>
-
       <div class="form-group" style="margin-bottom:16px">
         <label class="form-label" style="display:flex;align-items:center;gap:8px">
           <i class="fas fa-tag" style="color:var(--accent)"></i>
@@ -156,7 +154,7 @@ if (isset($editTrajet) && !empty($editTrajet)) {
       <button type="button" class="btn btn-secondary" onclick="if(window.clearRoute) window.clearRoute();">
         <i class="fas fa-trash"></i> Effacer
       </button>
-      <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-plan-trajet').classList.remove('show'); if(window.cancelRoutePlanning) window.cancelRoutePlanning();">
+      <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-plan-trajet').classList.remove('show');">
         Fermer
       </button>
       <button type="button" class="btn btn-primary" onclick="saveRoute()" id="save-route-btn" disabled>
@@ -182,22 +180,6 @@ function saveRoute() {
     return;
   }
 
-  var selectedCours = [];
-  var coursSelect = document.getElementById('cours-select');
-  if (coursSelect) {
-    Array.prototype.forEach.call(coursSelect.options, function(opt) {
-      if (opt.selected && !opt.disabled) {
-        selectedCours.push({
-          id: opt.value,
-          titre: opt.textContent
-        });
-      }
-    });
-  }
-
-  var distanceText = document.getElementById('route-distance-value') ? document.getElementById('route-distance-value').textContent : '0';
-  var distanceValue = parseFloat(String(distanceText).replace('km','').replace(',', '.')) || 0;
-
   document.getElementById('depart-lat').value = window.routePlanning.depart.lat;
   document.getElementById('depart-lng').value = window.routePlanning.depart.lng;
   document.getElementById('arrivee-lat').value = window.routePlanning.arrivee.lat;
@@ -205,7 +187,7 @@ function saveRoute() {
   document.getElementById('waypoints-json').value = JSON.stringify((window.routePlanning.waypoints || []).map(function(pt) {
     return { lat: pt.lat, lng: pt.lng };
   }));
-  document.getElementById('distance-km').value = distanceValue.toFixed(2);
+  document.getElementById('distance-km').value = window.routePlanning.distance.toFixed(2);
 
   var form = document.getElementById('route-form');
   if (form) {
@@ -213,5 +195,4 @@ function saveRoute() {
   }
 }
 
-// Le calcul de distance et l'activation du bouton \"Enregistrer\" sont gérés dans le script de la page GPS.
 </script>

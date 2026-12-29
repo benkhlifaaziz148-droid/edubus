@@ -1,6 +1,7 @@
 <?php
 // Élèves page - dynamic data from database
 require_once __DIR__ . "/../db.php";
+require_once __DIR__ . "/../includes/presence.php";
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -33,9 +34,13 @@ if (!empty($_GET['edit']) && is_numeric($_GET['edit'])) {
 // Handler moved to handlers/eleves-handler.php to process POST before HTML output
 
 $stmt = $pdo->query(
-    "SELECT e.*, CONCAT(p.nomparent, \" \", p.prenomparent) AS parent_name, p.email_parent
+    "SELECT e.*, CONCAT(p.nomparent, \" \", p.prenomparent) AS parent_name, p.email_parent, p.tel AS parent_tel, b.numbus,
+            pd.heure_montee, pd.heure_descente
      FROM eleve e
-     LEFT JOIN parent p ON e.idparent = p.idparent"
+     LEFT JOIN bus b ON b.idBus = e.idBus
+     LEFT JOIN presence_daily pd ON pd.idEleve = e.idEleve AND pd.date_presence = CURDATE()
+     LEFT JOIN parent p ON e.idparent = p.idparent
+     ORDER BY e.nomeleve, e.prenomeleve"
 );
 $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $totalStudents = count($students);
@@ -78,7 +83,7 @@ $classes = $classStmt->fetchAll(PDO::FETCH_COLUMN);
         <form method="post" enctype="multipart/form-data" id="csv-import-form" style="display:inline; margin:0; padding:0;">
           <input type="hidden" name="import_eleves_csv" value="1">
           <input type="file" name="csv_file" id="csv_file_input" accept=".csv" style="display:none" onchange="if(this.value) document.getElementById('csv-import-form').submit()">
-          <button type="button" class="btn btn-secondary" onclick="document.getElementById('csv_file_input').click()"><i class="fas fa-file-import"></i> Importer CSV</button>
+          <button type="button" class="btn btn-secondary" title="Colonnes : nom, prenom, email, classe, naissance, nom_parent, prenom_parent, email_parent, tel" onclick="document.getElementById('csv_file_input').click()"><i class="fas fa-file-import"></i> Importer CSV</button>
         </form>
         <button class="btn btn-primary" onclick="document.getElementById('modal-eleve').classList.add('show')"><i class="fas fa-plus"></i> Ajouter Élève</button>
       </div>
@@ -101,23 +106,24 @@ $classes = $classStmt->fetchAll(PDO::FETCH_COLUMN);
       </div>
       <div id="eleves-table-wrap" data-server-rendered="1">
         <div class="table-wrap"><table>
-          <thead><tr><th>Élève</th><th>Email</th><th>Classe</th><th>Bus</th><th>RFID</th><th>Parent / Contact</th><th>Statut</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Élève</th><th>Email</th><th>Classe</th><th>Bus</th><th>RFID</th><th>Parent / Contact</th><th>Aujourd'hui</th><th>Actions</th></tr></thead>
           <tbody>
             <?php if (!empty($students)) : ?>
               <?php foreach ($students as $i => $s) : ?>
               <tr data-eleve-id="<?= htmlspecialchars($s["idEleve"] ?? "") ?>" data-eleve-class="<?= htmlspecialchars($s["classe"] ?? "") ?>" data-eleve-bus="<?= htmlspecialchars($s["idBus"] ?? "") ?>">
                 <td><div style="display:flex;align-items:center">
-                  <div class="student-avatar" style="background:<?= htmlspecialchars(colorFor($i)) ?>22;color:<?= htmlspecialchars(colorFor($i)) ?>"><?= htmlspecialchars(substr($s["nomeleve"],0,1) . substr($s["prenomeleve"],0,1)) ?></div>
+                  <div class="student-avatar" style="background:<?= htmlspecialchars(colorFor($i)) ?>22;color:<?= htmlspecialchars(colorFor($i)) ?>"><?= htmlspecialchars(mb_substr($s["prenomeleve"], 0, 1) . mb_substr($s["nomeleve"], 0, 1)) ?></div>
                   <span style="font-weight:600"><?= htmlspecialchars($s["prenomeleve"] . " " . $s["nomeleve"]) ?></span></div></td>
                 <td style="font-size:.82rem"><?= htmlspecialchars($s["email_eleve"] ?? "") ?></td>
-                <td><span class="badge purple"><?= htmlspecialchars($s["classe"]) ?></span></td>
-                <td><span class="badge blue"><?= htmlspecialchars($s["idBus"] ? "Bus ".$s["idBus"] : "") ?></span></td>
+                <td><span class="badge purple"><?= htmlspecialchars($s["classe"] ?? "—") ?></span></td>
+                <td><span class="badge blue"><?= htmlspecialchars($s["numbus"] !== null ? "Bus " . $s["numbus"] : "—") ?></span></td>
                 <td style="font-family:monospace;font-size:.78rem;color:var(--text2)"><?= htmlspecialchars($s["rfidCode"] ?? "") ?></td>
                 <td style="font-size:.82rem">
                     <?= htmlspecialchars($s["parent_name"] ?? "") ?>
                     <?php if (!empty($s["email_parent"])): ?><br><small><?= htmlspecialchars($s["email_parent"]) ?></small><?php endif; ?>
+                    <?php if (!empty($s["parent_tel"])): ?><br><small><?= htmlspecialchars($s["parent_tel"]) ?></small><?php endif; ?>
                 </td>
-                <td><?= statusBadge(!empty($s["rfidCode"]) ? "present" : "absent") ?></td>
+                <td><?= ['present' => statusBadge('present'), 'absent' => statusBadge('absent'), 'pending' => '<span class="badge yellow">Non badgé</span>'][eb_presence_status($s['heure_montee'], $s['heure_descente'], date('Y-m-d'))] ?></td>
                 <td><div style="display:flex;gap:6px">
                   <form method="post" action="?page=eleves" style="display:inline;margin:0;padding:0">
                     <input type="hidden" name="edit_eleve" value="<?= htmlspecialchars($s["idEleve"]) ?>">
@@ -140,21 +146,6 @@ $classes = $classStmt->fetchAll(PDO::FETCH_COLUMN);
   </div>
 
 <script>
-window.students = <?= json_encode(array_map(function($s){
-    return [
-        "name"   => trim(($s["prenomeleve"] ?? "") . " " . ($s["nomeleve"] ?? "")),
-        "email"  => $s["email_eleve"] ?? "",
-        "class"  => $s["classe"] ?? "",
-        "bus"    => $s["idBus"] ? "Bus ".$s["idBus"] : "",
-        "rfid"   => $s["rfidCode"] ?? "",
-        "parent" => $s["parent_name"] ?? "",
-        "parent_email" => $s["email_parent"] ?? "",
-        "status" => $s["rfidCode"] ? "present" : "absent",
-        "time"   => ""
-    ];
-}, $students), JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;
-console.log("eleves.php delivered students count", <?= $totalStudents ?>);
-
 function filterEleves() {
   const query = (document.getElementById("eleve-search") || {}).value.toLowerCase();
   const classFilter = (document.getElementById("eleve-class-filter") || {}).value;

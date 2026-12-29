@@ -1,36 +1,16 @@
 <?php
-// Supabase credentials
-$supabaseUrl = 'https://your-project.supabase.co';
-$apiKey = 'your-anon-key';
-
-// Table from the screenshot
-$tableName = 'rfid'; 
-
-// Build the request URL
-$url = $supabaseUrl . '/rest/v1/' . $tableName . '?select=*';
-
-$ch = curl_init($url);
-curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-curl_setopt($ch, CURLOPT_HTTPHEADER, array(
-    'apikey: ' . $apiKey,
-    'Authorization: Bearer ' . $apiKey,
-    'Content-Type: application/json',
-));
-
-$response = curl_exec($ch);
-
-if (curl_errno($ch)) {
-    echo 'Curl error: ' . curl_error($ch);
-} else {
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    if ($httpCode >= 200 && $httpCode < 300) {
-        $data = json_decode($response, true);
-        echo "Successfully fetched records from 'rfid' table:\n\n";
-        print_r($data);
-    } else {
-        echo "HTTP Error: $httpCode\n";
-        echo "Response: $response\n";
-    }
+/** Diagnostic en ligne de commande : php check_supabase_rfid.php */
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
 }
-curl_close($ch);
-?>
+require_once __DIR__ . '/includes/core.php';
+$cfg = eb_config('supabase');
+if (empty($cfg['url']) || empty($cfg['key'])) {
+    exit("Supabase n'est pas configuré (config/supabase.php).\n");
+}
+$ch = curl_init(rtrim($cfg['url'], '/') . '/rest/v1/' . rawurlencode($cfg['table'] ?? 'rfid') . '?select=*&limit=20');
+curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
+    CURLOPT_HTTPHEADER => ['apikey: ' . $cfg['key'], 'Authorization: Bearer ' . $cfg['key']]]);
+$body = curl_exec($ch);
+echo $body === false ? 'Erreur : ' . curl_error($ch) . "\n" : 'HTTP ' . curl_getinfo($ch, CURLINFO_HTTP_CODE) . "\n$body\n";

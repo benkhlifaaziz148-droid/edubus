@@ -1,6 +1,8 @@
 <?php
 // Trajet handler - processes all CRUD operations for trajects
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/core.php';
+eb_require_admin_json();
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -33,16 +35,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['save_trajet']) || is
     $trajetNom = trim($_POST['trajet_nom'] ?? '');
     $idBus = isset($_POST['id_bus']) && $_POST['id_bus'] !== '' ? (int)$_POST['id_bus'] : null;
     $dateTrajet = $_POST['date_trajet'] ?? null;
-    $departLat = filter_var($_POST['depart_lat'] ?? null, FILTER_VALIDATE_FLOAT);
-    $departLng = filter_var($_POST['depart_lng'] ?? null, FILTER_VALIDATE_FLOAT);
-    $arriveeLat = filter_var($_POST['arrivee_lat'] ?? null, FILTER_VALIDATE_FLOAT);
-    $arriveeLng = filter_var($_POST['arrivee_lng'] ?? null, FILTER_VALIDATE_FLOAT);
+    $departLat = eb_coord($_POST['depart_lat'] ?? null, 90);
+    $departLng = eb_coord($_POST['depart_lng'] ?? null, 180);
+    $arriveeLat = eb_coord($_POST['arrivee_lat'] ?? null, 90);
+    $arriveeLng = eb_coord($_POST['arrivee_lng'] ?? null, 180);
     $distanceKm = isset($_POST['distance_km']) ? (float)$_POST['distance_km'] : null;
-    $waypointsJson = $_POST['waypoints_json'] ?? '[]';
+    $waypoints = [];
+    foreach (json_decode($_POST['waypoints_json'] ?? '[]', true) ?: [] as $pt) {
+        $la = eb_coord($pt['lat'] ?? null, 90);
+        $ln = eb_coord($pt['lng'] ?? null, 180);
+        if ($la !== null && $ln !== null) {
+            $waypoints[] = ['lat' => $la, 'lng' => $ln];
+        }
+    }
+    $waypointsJson = json_encode($waypoints);
     $trajetId = isset($_POST['id_trajet']) ? intval($_POST['id_trajet']) : null;
     $isUpdate = isset($_POST['update_trajet']);
 
-    if ($trajetNom === '' || $departLat === false || $departLng === false || $arriveeLat === false || $arriveeLng === false) {
+    if ($trajetNom === '' || $departLat === null || $departLng === null || $arriveeLat === null || $arriveeLng === null) {
         $_SESSION['flash_error'] = "Veuillez compléter le nom du trajet et sélectionner les points sur la carte.";
         header('Location: ?page=trajets');
         exit;

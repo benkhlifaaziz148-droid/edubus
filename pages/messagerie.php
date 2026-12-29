@@ -7,6 +7,14 @@
             <div class="section-title"><i class="fas fa-comments"></i> Messagerie Temps Réel</div>
             <div class="section-subtitle">Communication MQTT en direct avec votre équipe</div>
         </div>
+        <button 
+            type="button" 
+            class="btn btn-danger" 
+            onclick="clearAllMessages()"
+            title="Supprimer tous les messages"
+        >
+            <i class="fas fa-trash-alt"></i> Effacer Chat
+        </button>
     </div>
 
     <div class="card" style="height: calc(100vh - 200px); display: flex; flex-direction: column; padding: 0;">
@@ -53,7 +61,7 @@
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px;">
             <div>
                 <div style="font-weight: 600; color: var(--accent); margin-bottom: 8px;"><i class="fas fa-server"></i> Broker</div>
-                <div id="mqtt-broker-info" style="color: var(--text2); font-size: 0.9rem;">mqtt-dashboard.com:8884/mqtt</div>
+                <div id="mqtt-broker-info" style="color: var(--text2); font-size: 0.9rem;"></div>
             </div>
             <div>
                 <div style="font-weight: 600; color: var(--accent); margin-bottom: 8px;"><i class="fas fa-hashtag"></i> Topic</div>
@@ -62,10 +70,6 @@
             <div>
                 <div style="font-weight: 600; color: var(--accent); margin-bottom: 8px;"><i class="fas fa-broadcast-tower"></i> Protocole</div>
                 <div id="mqtt-protocol-info" style="color: var(--text2); font-size: 0.9rem;">MQTT v4 WebSocket (WSS)</div>
-            </div>
-            <div>
-                <div style="font-weight: 600; color: var(--accent); margin-bottom: 8px;"><i class="fas fa-users"></i> Utilisateurs</div>
-                <div style="color: var(--text2); font-size: 0.9rem;"><span id="user-count">0</span> connectés</div>
             </div>
         </div>
     </div>

@@ -1,6 +1,8 @@
 <?php
 // Cours POST handler - process before any HTML output
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/core.php';
+eb_require_admin_json();
 require_once __DIR__ . '/quiz-generator-service.php';
 
 if (session_status() === PHP_SESSION_NONE) {
@@ -42,6 +44,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_cours'])) {
     }
     $id = $_POST['delete_cours'];
     try {
+        $fileStmt = $pdo->prepare("SELECT fichier FROM cours WHERE `$pkField` = :id");
+        $fileStmt->execute([':id' => $id]);
+        $fichier = $fileStmt->fetchColumn();
+        if ($fichier) {
+            $filePath = __DIR__ . '/../uploads/cours/' . basename($fichier);
+            if (is_file($filePath)) {
+                @unlink($filePath);
+            }
+        }
+        // Les quiz déjà passés sont conservés, simplement détachés du cours supprimé
+        $pdo->prepare('UPDATE quiz SET idCours = NULL WHERE idCours = :id')->execute([':id' => $id]);
         $sql = "DELETE FROM cours WHERE `$pkField` = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->execute([':id' => $id]);
@@ -69,7 +82,6 @@ function cours_handle_file_upload($fieldName, $existingFile = null) {
     }
     
     $file = $_FILES[$fieldName];
-    $allowedTypes = ['application/pdf', 'audio/mpeg', 'audio/mp3', 'video/mp4', 'video/quicktime', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
     $allowedExts = ['pdf', 'mp3', 'mp4', 'wav', 'avi', 'mov', 'doc', 'docx', 'ppt', 'pptx'];
     
     $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
@@ -78,14 +90,21 @@ function cours_handle_file_upload($fieldName, $existingFile = null) {
         return null;
     }
     
+    // Le contenu réel doit correspondre à un document ou un média (jamais du HTML ou un script)
+    $mime = function_exists('finfo_open') ? (string)finfo_file(finfo_open(FILEINFO_MIME_TYPE), $file['tmp_name']) : '';
+    if ($mime !== '' && preg_match('#^(text/|application/(x-httpd-php|x-dosexec|javascript))#', $mime)) {
+        $_SESSION['flash_error'] = 'Le contenu du fichier ne correspond pas à son extension.';
+        return null;
+    }
+
     // Generate unique filename
-    $newFilename = uniqid() . '_' . time() . '.' . $ext;
+    $newFilename = bin2hex(random_bytes(8)) . '_' . time() . '.' . $ext;
     $targetPath = $uploadDir . $newFilename;
     
     if (move_uploaded_file($file['tmp_name'], $targetPath)) {
         // Delete old file if exists
-        if ($existingFile && file_exists($uploadDir . $existingFile)) {
-            @unlink($uploadDir . $existingFile);
+        if ($existingFile && strlen($existingFile) < 200 && is_file($uploadDir . basename($existingFile))) {
+            @unlink($uploadDir . basename($existingFile));
         }
         return $newFilename;
     }
@@ -128,7 +147,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_cours'])) {
     
     foreach ($cols as $c) {
         $field = $c['Field'];
-        if ($field === $pkField || $field === 'dateAjout') {
+        if ($field === $pkField || $field === 'dateAjout' || !array_key_exists($field, $_POST) && $field !== 'fichier') {
             continue;
         }
         
@@ -177,7 +196,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_cours'])) {
     // Handle file upload
     $uploadedFile = cours_handle_file_upload('fichier');
     if ($uploadedFile === null) {
-        $_SESSION['flash_error'] = "Erreur lors de l'upload du fichier. Veuillez réessayer.";
+        $_SESSION['flash_error'] = $_SESSION['flash_error'] ?? "Fichier manquant ou trop volumineux (maximum " . ini_get('upload_max_filesize') . ").";
         header('Location: ?page=education');
         exit;
     }
@@ -200,8 +219,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_cours'])) {
             continue;
         }
         
-        // skip idAdmin if present (can be set from session if needed)
         if ($field === 'idAdmin') {
+            $adminId = $_SESSION['admin_id'] ?? null;
+            if ($adminId) {
+                $fields[] = "`$field`";
+                $placeholders[] = ":$field";
+                $params[":$field"] = (int)$adminId;
+            }
             continue;
         }
 
@@ -269,7 +293,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_cours'])) {
         $_SESSION['flash_success'] = $msgSuccess;
     } catch (PDOException $e) {
         error_log('Failed inserting cours: ' . $e->getMessage());
-        $_SESSION['flash_error'] = "Erreur lors de l'ajout du cours: " . $e->getMessage();
+        $_SESSION['flash_error'] = "Erreur lors de l'ajout du cours.";
     }
     header('Location: ?page=education');
     exit;

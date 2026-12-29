@@ -3,15 +3,17 @@
 
 // load shared database connection early so pages can use it
 require_once __DIR__ . '/db.php';
-// start session for flash messages
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+require_once __DIR__ . '/includes/core.php';
+eb_start_session();
+if (!eb_is_admin()) {
+    header('Location: login.php');
+    exit;
 }
 
 // simple page selector from query string
 $page = $_GET['page'] ?? 'dashboard';
 $allowed = ['dashboard','gps','bus','eleves','chauffeurs','presence','rfid_assignments','alertes','credentials','stats','settings','eco','education','geofencing','messagerie','quiz','quiz_results','trajets'];
-if (!in_array($page, $allowed)) {
+if (!in_array($page, $allowed, true)) {
     $page = 'dashboard';
 }
 
@@ -45,6 +47,14 @@ if ($page === 'quiz' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['save_trajet']) || isset($_POST['update_trajet']) || isset($_POST['delete_trajet']) || isset($_POST['edit_trajet']))) {
     require_once __DIR__ . '/handlers/trajets-handler.php';
 }
+// settings handler
+if ($page === 'settings' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_once __DIR__ . '/handlers/settings-handler.php';
+}
+// rfid handler
+if ($page === 'rfid_assignments' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_once __DIR__ . '/handlers/rfid-handler.php';
+}
 ?>
 <!DOCTYPE html>
 <html lang="fr">
@@ -68,16 +78,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['save_trajet']) || is
 </div>
 
 <?php 
-// global modals
-include __DIR__ . '/modals/modal-bus.php';
-include __DIR__ . '/modals/modal-rapport.php';
-include __DIR__ . '/modals/modal-eleve.php';
-include __DIR__ . '/modals/modal-chauffeur.php';
-include __DIR__ . '/modals/modal-geo.php';
-include __DIR__ . '/modals/modal-cours.php';
-include __DIR__ . '/modals/modal-messagerie.php';
-if ($page === 'gps' || $page === 'dashboard' || $page === 'trajets') {
-    include __DIR__ . '/modals/modal-plan-trajet.php';
+// fenêtres propres à la page, puis fenêtres communes
+$pageModals = ['bus' => ['bus'], 'dashboard' => ['rapport'], 'stats' => ['rapport'], 'eleves' => ['eleve'], 'chauffeurs' => ['chauffeur'],
+               'geofencing' => ['geo'], 'education' => ['cours'], 'trajets' => ['plan-trajet']];
+foreach ($pageModals[$page] ?? [] as $modal) {
+    include __DIR__ . "/modals/modal-$modal.php";
+}
+if ($page !== 'messagerie') { // la page contient déjà la même discussion (mêmes identifiants HTML)
+    include __DIR__ . '/modals/modal-messagerie.php';
 }
 include __DIR__ . '/modals/modal-search.php';
 ?>

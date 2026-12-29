@@ -1,0 +1,9 @@
+# Fichiers internes et scripts de test : jamais accessibles depuis le web
+Options -Indexes
+<FilesMatch "(?i)(\.(sql|md|py|json|txt|pyc|log|bak)|^(db|ensure_schema|export-database|insert_test_quiz|check_.*|reset_.*|test_.*|temp.*|page)\.(php|html)|^\.)$">
+    Require all denied
+</FilesMatch>
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(\.git|config|includes|ai)(/|$) - [F,L]
+</IfModule>

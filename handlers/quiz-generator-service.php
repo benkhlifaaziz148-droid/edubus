@@ -49,24 +49,24 @@ function generate_quiz_from_file(PDO $pdo, int $idCours, int $n = 8, array $addi
             return ['success' => false, 'message' => 'Script AI introuvable'];
         }
 
-        // Optional LLM configuration (OpenAI-compatible)
-        $llmConfig = [
-            'provider' => 'openai',
-            'apiKey' => null,
-            'model' => null,
-            'baseUrl' => null,
-            'siteUrl' => null,
-            'appName' => null,
-            'mode' => 'auto',
-        ];
-        
-        $llmConfigFile = __DIR__ . '/../config/llm.php';
-        if (file_exists($llmConfigFile)) {
-            $local = require $llmConfigFile;
-            if (is_array($local)) {
-                $llmConfig = array_merge($llmConfig, $local);
-            }
+        // Optional LLM configuration (OpenAI-compatible or Gemini)
+    $llmConfig = [
+        'provider' => 'gemini',
+        'apiKey' => null,
+        'model' => null,
+        'baseUrl' => null,
+        'siteUrl' => null,
+        'appName' => null,
+        'mode' => 'auto',
+    ];
+    
+    $llmConfigFile = __DIR__ . '/../config/llm.php';
+    if (file_exists($llmConfigFile)) {
+        $local = require $llmConfigFile;
+        if (is_array($local)) {
+            $llmConfig = array_merge($llmConfig, $local);
         }
+    }
         
         // Merge arbitrary overrides
         if (!empty($additionalConfig['mode']) && in_array(strtolower($additionalConfig['mode']), ['auto', 'llm', 'heuristic'], true)) {

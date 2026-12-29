@@ -1,34 +1,24 @@
 <?php
-header('Content-Type: application/json; charset=utf-8');
+/** Injection manuelle de coordonnées, traitée comme une vraie position GPS. */
+require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/geofencing.php';
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    echo json_encode(['success' => false, 'message' => 'Méthode non autorisée']);
-    exit;
+eb_require_admin_json();
+eb_api('POST');
+session_write_close();
+set_time_limit(400);
+
+$in = eb_input();
+$lat = eb_coord($in['latitude'] ?? $in['lat'] ?? null, 90);
+$lng = eb_coord($in['longitude'] ?? $in['lng'] ?? $in['lon'] ?? null, 180);
+if ($lat === null || $lng === null) {
+    eb_json(['success' => false, 'message' => 'Latitude (-90 à 90) et longitude (-180 à 180) valides requises.'], 400);
 }
-
-$input = json_decode(file_get_contents('php://input'), true);
-$lat = $input['lat'] ?? '';
-$lon = $input['lon'] ?? '';
-
-if (!$lat || !$lon) {
-    http_response_code(400);
-    echo json_encode(['success' => false, 'message' => 'Latitude et Longitude requises']);
-    exit;
+$m = eb_find_monument($pdo, $lat, $lng);
+if (!$m) {
+    $near = eb_nearest_monument($pdo, $lat, $lng);
+    eb_json(['success' => false, 'generated' => false, 'message' => 'Aucun monument à proximité.'
+        . ($near ? sprintf(' Le plus proche est « %s », à %s km.', $near['nom'], number_format($near['distance_km'], 1, ',', ' ')) : '')]);
 }
-
-// Chemin absolu vers l'exécutable Python et le script
-$python_exe = 'c:\xampp\htdocs\edubus-admin\.venv\Scripts\python.exe';
-$script_path = 'c:\xampp\htdocs\edubus-admin\ai\simulateur_gps_monuments.py';
-
-// Construction et exécution de la commande
-$command = escapeshellcmd("$python_exe $script_path $lat $lon");
-
-// Exécuter en arrière-plan sous Windows (ne pas bloquer l'UI pendant que Gemini réfléchit)
-// On utilise 'start /B' pour désolidariser le processus ou pipe out vers NUL
-pclose(popen("start /B " . $command . " 2>NUL >NUL", "r"));
-
-echo json_encode([
-    'success' => true, 
-    'message' => 'Simulation lancée via le script Python ! La génération de cours IA est en arrière-plan (cela prend environ 60 secondes).'
-]);
+$res = eb_generate_for_monument($pdo, $m, !empty($in['force']));
+eb_json($res + ['distance_km' => round($m['distance_km'], 3)]);

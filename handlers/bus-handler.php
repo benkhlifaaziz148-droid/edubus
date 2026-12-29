@@ -1,6 +1,8 @@
 <?php
 // Bus POST handler - process before any HTML output
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/core.php';
+eb_require_admin_json();
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -38,7 +40,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_bus'])) {
     $immat = $_POST['immatriculation'] ?? '';
     $capacite = intval($_POST['capacite'] ?? 45);
     $modele = $_POST['modele'] ?? '';
-    $driver = $_POST['driver'] ?: null;
+    $driver = ($_POST['driver'] ?? '') ?: null;
+    if ($numbus <= 0 || trim($immat) === '' || $capacite <= 0) {
+        $_SESSION['flash_error'] = 'Numéro, immatriculation et capacité valides sont obligatoires.';
+        header('Location: ?page=bus');
+        exit;
+    }
 
     if ($driver !== null) {
         $driver = intval($driver);
@@ -50,6 +57,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_bus'])) {
     }
 
     try {
+        if ($driver !== null) { // un chauffeur ne conduit qu'un seul bus
+            $pdo->prepare('UPDATE bus SET idchauffeur = NULL WHERE idchauffeur = ?')->execute([$driver]);
+        }
         $update = $pdo->prepare(
             'UPDATE bus SET numbus = :num, immatriculation = :immat, capacite = :cap, modele = :mod, idchauffeur = :driver WHERE idBus = :id'
         );
@@ -76,7 +86,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_bus'])) {
     $immat = $_POST['immatriculation'] ?? '';
     $capacite = intval($_POST['capacite'] ?? 45);
     $modele = $_POST['modele'] ?? '';
-    $driver = $_POST['driver'] ?: null;
+    $driver = ($_POST['driver'] ?? '') ?: null;
+    if ($numbus <= 0 || trim($immat) === '' || $capacite <= 0) {
+        $_SESSION['flash_error'] = 'Numéro, immatriculation et capacité valides sont obligatoires.';
+        header('Location: ?page=bus');
+        exit;
+    }
 
     // verify driver exists, otherwise null
     if ($driver !== null) {
@@ -89,6 +104,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_bus'])) {
     }
 
     try {
+        if ($driver !== null) { // un chauffeur ne conduit qu'un seul bus
+            $pdo->prepare('UPDATE bus SET idchauffeur = NULL WHERE idchauffeur = ?')->execute([$driver]);
+        }
         $insert = $pdo->prepare(
             'INSERT INTO bus (numbus, immatriculation, capacite, modele, idchauffeur) 
              VALUES (:num, :immat, :cap, :mod, :driver)'

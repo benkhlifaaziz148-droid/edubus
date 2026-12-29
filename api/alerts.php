@@ -4,24 +4,8 @@
  */
 
 require_once __DIR__ . '/../db.php';
-
-function ensureAlertsSchema(PDO $pdo): void {
-    $pdo->exec(
-        "CREATE TABLE IF NOT EXISTS alerts (\n" .
-        "  id INT AUTO_INCREMENT PRIMARY KEY,\n" .
-        "  title VARCHAR(150) NOT NULL,\n" .
-        "  message TEXT NOT NULL,\n" .
-        "  level ENUM('info','warning','critical') NOT NULL DEFAULT 'info',\n" .
-        "  source VARCHAR(50) DEFAULT NULL,\n" .
-        "  related_id INT DEFAULT NULL,\n" .
-        "  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,\n" .
-        "  read_at DATETIME DEFAULT NULL,\n" .
-        "  INDEX idx_alerts_level (level),\n" .
-        "  INDEX idx_alerts_created (created_at),\n" .
-        "  INDEX idx_alerts_read (read_at)\n" .
-        ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
-    );
-}
+require_once __DIR__ . '/../includes/core.php';
+eb_require_device_or_admin();
 
 function normalizeLevel(string $level): string {
     $level = strtolower(trim($level));
@@ -37,6 +21,7 @@ function parseCreatedAt(?string $input): ?string {
     }
     try {
         $dt = new DateTime($input);
+        $dt->setTimezone(new DateTimeZone(date_default_timezone_get()));
         return $dt->format('Y-m-d H:i:s');
     } catch (Exception $e) {
         return null;
@@ -49,8 +34,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $action = $_POST['action'] ?? '';
 
     try {
-        ensureAlertsSchema($pdo);
-
         if ($action === 'save_alert') {
             $title = trim($_POST['title'] ?? 'Alerte conducteur');
             $message = trim($_POST['message'] ?? '');
@@ -61,6 +44,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             if ($message === '') {
                 http_response_code(400);
                 echo json_encode(['error' => 'Message vide']);
+                exit;
+            }
+
+            // Le tableau de bord et la page Alertes reçoivent le même message MQTT, et la caméra
+            // le répète tant que les yeux restent fermés : une seule alerte par minute.
+            $dup = $pdo->prepare("SELECT id FROM alerts WHERE source = :s AND title = :t AND read_at IS NULL
+                                  AND ABS(TIMESTAMPDIFF(SECOND, created_at, :d)) < 60 ORDER BY id DESC LIMIT 1");
+            $dup->execute([':s' => $source, ':t' => $title, ':d' => $createdAt ?? date('Y-m-d H:i:s')]);
+            if ($existing = $dup->fetchColumn()) {
+                echo json_encode(['success' => true, 'alert_id' => $existing, 'duplicate' => true]);
                 exit;
             }
 
@@ -156,5 +149,4 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     exit;
 }
 
-http_response_code(405);
-echo json_encode(['error' => 'Method not allowed']);
+eb_json(['success' => false, 'error' => 'Méthode non autorisée'], 405);

@@ -1,68 +1,78 @@
 <?php
-// Settings page markup from design
+// Settings page - admin profile management
+require_once __DIR__ . '/../db.php';
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+$admin = null;
+$adminCount = 0;
+try {
+    $adminCount = (int)$pdo->query('SELECT COUNT(*) FROM admin')->fetchColumn();
+    $stmt = $pdo->prepare('SELECT * FROM admin WHERE idAdmin = :id');
+    $stmt->execute([':id' => (int)$_SESSION['admin_id']]);
+    $admin = $stmt->fetch(PDO::FETCH_ASSOC);
+} catch (PDOException $e) {
+    error_log('Failed loading admin: ' . $e->getMessage());
+}
+
+$successMessage = $_SESSION['flash_success'] ?? null;
+$errorMessage = $_SESSION['flash_error'] ?? null;
+unset($_SESSION['flash_success'], $_SESSION['flash_error']);
 ?>
 <div class="content<?= (isset($currentPage) && $currentPage==='settings') ? ' active' : '' ?>" id="page-settings">
+    <?php if ($successMessage): ?>
+      <div class="alert-item success" style="border-left-color:var(--success);margin-bottom:16px">
+        <div style="flex:1;color:var(--success);font-weight:600"><?= htmlspecialchars($successMessage) ?></div>
+      </div>
+    <?php endif; ?>
+    <?php if ($errorMessage): ?>
+      <div class="alert-item error" style="border-left-color:var(--danger);margin-bottom:16px">
+        <div style="flex:1;color:var(--danger);font-weight:600"><?= htmlspecialchars($errorMessage) ?></div>
+      </div>
+    <?php endif; ?>
     <div class="section-header">
       <div><div class="section-title">Paramètres Système</div><div class="section-subtitle">Configuration et sécurité du système EduBus</div></div>
     </div>
     <div class="grid-2">
       <div>
         <div class="card" style="margin-bottom:20px">
-          <div class="card-header"><div class="card-title"><i class="fas fa-school"></i> Informations École</div></div>
-          <div class="form-group"><label class="form-label">Nom de l'établissement</label><input class="form-control" value="École Primaire Al-Mansour"></div>
-          <div class="form-group"><label class="form-label">Adresse</label><input class="form-control" value="12 Rue Ibn Battouta, Tunis"></div>
-          <div class="form-row">
-            <div class="form-group"><label class="form-label">Téléphone</label><input class="form-control" value="+216 71 234 567"></div>
-            <div class="form-group"><label class="form-label">Email</label><input class="form-control" value="admin@almansour.edu.tn"></div>
-          </div>
-          <div style="display:flex;gap:10px">
-            <button class="btn btn-primary"><i class="fas fa-save"></i> Sauvegarder</button>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-header"><div class="card-title"><i class="fas fa-shield-alt"></i> Sécurité</div></div>
-          <div class="form-group"><label class="form-label">Durée session (minutes)</label><input class="form-control" type="number" value="60"></div>
-          <div class="form-group"><label class="form-label">Double authentification</label>
-            <div style="display:flex;gap:12px;margin-top:8px">
-              <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="radio" name="2fa" checked> Activée</label>
-              <label style="display:flex;align-items:center;gap:8px;font-size:.875rem;cursor:pointer"><input type="radio" name="2fa"> Désactivée</label>
-            </div>
-          </div>
-          <div class="form-group"><label class="form-label">Nouveau mot de passe admin</label><input class="form-control" type="password" placeholder="••••••••"></div>
-          <button class="btn btn-primary"><i class="fas fa-save"></i> Mettre à jour</button>
+          <div class="card-header"><div class="card-title"><i class="fas fa-user-shield"></i> Compte Administrateur</div></div>
+            <form method="post">
+              <input type="hidden" name="update_admin" value="1">
+              <div class="form-group"><label class="form-label">Nom</label><input class="form-control" name="nomadmin" value="<?= htmlspecialchars($admin['nomadmin'] ?? $_SESSION['admin_name'] ?? '') ?>"></div>
+              <div class="form-group"><label class="form-label">Email</label><input class="form-control" name="email" type="email" value="<?= htmlspecialchars($admin['email'] ?? $_SESSION['admin_email'] ?? '') ?>"></div>
+              <div class="form-group"><label class="form-label">Mot de passe actuel</label><input class="form-control" name="current_password" type="password" placeholder="Requis pour changer le mot de passe"></div>
+              <div class="form-group"><label class="form-label">Nouveau mot de passe</label><input class="form-control" name="password" type="password" placeholder="Laisser vide pour conserver"></div>
+              <button class="btn btn-primary" type="submit"><i class="fas fa-save"></i> Mettre à jour</button>
+            </form>
         </div>
       </div>
       <div>
         <div class="card" style="margin-bottom:20px">
-          <div class="card-header"><div class="card-title"><i class="fas fa-bell"></i> Notifications</div></div>
-          <div style="display:flex;flex-direction:column;gap:14px">
-            <div style="display:flex;align-items:center;justify-content:space-between">
-              <div><div style="font-size:.875rem;font-weight:600">Alertes sécurité</div><div style="font-size:.75rem;color:var(--text2)">Enfant oublié, comportement dangereux</div></div>
-              <div class="toggle on" id="t1" onclick="this.classList.toggle('on')" style="width:44px;height:24px;border-radius:12px;background:var(--success);cursor:pointer;position:relative;transition:background .2s"><div style="position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:right .2s"></div></div>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between">
-              <div><div style="font-size:.875rem;font-weight:600">Retards de bus</div><div style="font-size:.75rem;color:var(--text2)">Notification automatique aux parents</div></div>
-              <div style="width:44px;height:24px;border-radius:12px;background:var(--success);cursor:pointer;position:relative"><div style="position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#fff"></div></div>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between">
-              <div><div style="font-size:.875rem;font-weight:600">Absences élèves</div><div style="font-size:.75rem;color:var(--text2)">SMS aux parents concernés</div></div>
-              <div style="width:44px;height:24px;border-radius:12px;background:var(--success);cursor:pointer;position:relative"><div style="position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#fff"></div></div>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between">
-              <div><div style="font-size:.875rem;font-weight:600">Rapports hebdomadaires</div><div style="font-size:.75rem;color:var(--text2)">Email résumé chaque lundi</div></div>
-              <div style="width:44px;height:24px;border-radius:12px;background:var(--surface3);cursor:pointer;position:relative"><div style="position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff"></div></div>
-            </div>
+          <div class="card-header"><div class="card-title"><i class="fas fa-database"></i> Base de données</div></div>
+          <p style="font-size:.875rem;color:var(--text2);margin-bottom:12px">
+            Schéma auto-vérifié au démarrage. Tables supportées : admin, chauffeur, bus, parent, eleve, cours, gps, rfid, messages, monument_tunisie, quiz, quiz_assignments.
+          </p>
+          <div style="font-size:.82rem;color:var(--success)">
+            <i class="fas fa-check-circle"></i> <?= $adminCount ?> compte(s) admin · migrations appliquées automatiquement
           </div>
         </div>
         <div class="card">
           <div class="card-header"><div class="card-title"><i class="fas fa-satellite-dish"></i> Connexion IoT</div></div>
-          <div class="form-group"><label class="form-label">URL Serveur MQTT</label><input class="form-control" value="mqtt://iot.edubus.school:1883"></div>
-          <div class="form-group"><label class="form-label">Clé API WebSocket</label><input class="form-control" type="password" value="ws_key_abc123xyz"></div>
-          <div class="form-group"><label class="form-label">Intervalle GPS (secondes)</label><input class="form-control" type="number" value="5"></div>
-          <div style="display:flex;align-items:center;gap:8px;font-size:.82rem;color:var(--success);background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.2);border-radius:8px;padding:10px 14px;margin-bottom:14px">
-            <i class="fas fa-circle" style="font-size:.6rem"></i> Connexion IoT active — 8 passerelles connectées
-          </div>
-          <button class="btn btn-primary"><i class="fas fa-save"></i> Sauvegarder</button>
+          <?php foreach (['gps' => 'Position des bus', 'alerts' => 'Alertes conducteur', 'chat' => 'Messagerie'] as $key => $label): $m = eb_mqtt_config($key); ?>
+            <div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);font-size:.85rem">
+              <span><?= $label ?><br><small style="color:var(--text3);word-break:break-all"><?= eb_h($m['host'] ?: 'non configuré') ?></small></span>
+              <code style="color:var(--text2);white-space:nowrap"><?= eb_h($m['topic']) ?></code>
+            </div>
+          <?php endforeach; ?>
+          <?php $sup = eb_config('supabase'); $dev = eb_config('device'); $llm = eb_config('llm'); ?>
+          <?php foreach (['Supabase (badges RFID)' => !empty($sup['url']) && !empty($sup['key']), 'Clé du Raspberry Pi' => !empty($dev['key']), 'IA Gemini' => !empty($llm['apiKey'])] as $label => $ok): ?>
+            <div style="display:flex;justify-content:space-between;padding:10px 0;font-size:.85rem"><span><?= $label ?></span>
+              <span style="color:var(--<?= $ok ? 'success' : 'warning' ?>)"><?= $ok ? 'Configuré' : 'À configurer' ?></span></div>
+          <?php endforeach; ?>
+          <p style="font-size:.8rem;color:var(--text3);margin-top:8px">Ces réglages se trouvent dans le dossier <code>config/</code> du serveur.</p>
         </div>
       </div>
     </div>

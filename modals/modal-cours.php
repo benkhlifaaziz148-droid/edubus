@@ -69,7 +69,7 @@
               <input type="file" name="<?= htmlspecialchars($field) ?>" class="form-control" accept=".pdf,.mp3,.mp4,.wav,.avi,.mov,.doc,.docx,.ppt,.pptx" <?= empty($editCours) ? 'required' : '' ?>>
               <?php if (!empty($editCours[$field])): ?>
                 <small style="color:var(--text2);font-size:.8rem;margin-top:4px;display:block">
-                  Fichier actuel : <strong><?= htmlspecialchars($editCours[$field]) ?></strong>
+                  Fichier actuel : <strong><?= htmlspecialchars(strlen($editCours[$field]) < 200 ? $editCours[$field] : 'PDF généré') ?></strong>
                   <br>Laisser vide pour conserver le fichier existant.
                 </small>
               <?php endif; ?>

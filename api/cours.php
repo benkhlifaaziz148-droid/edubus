@@ -16,20 +16,21 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 }
 
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/core.php';
 
 try {
     // Ne pas sélectionner la colonne 'fichier' (LONGBLOB) car ça casserait le JSON
     // A la place, on génère un lien de téléchargement
-    $stmt = $pdo->query("SELECT idCours, titre, description, typeContenu, dateAjout, idAdmin FROM cours ORDER BY dateAjout DESC");
+    $stmt = $pdo->query("SELECT idCours, titre, description, typeContenu, fichier AS nomFichier, dateAjout, idAdmin FROM cours ORDER BY dateAjout DESC");
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     
-    // Obtenir l'URL de base dynamiquement pour fournir un lien absolu au téléphone
-    $protocol = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http";
-    $base_url = $protocol . "://" . $_SERVER['HTTP_HOST'] . "/edubus-admin";
+    $base_url = eb_base_url();
 
     foreach ($rows as &$row) {
         // L'application mobile s'attend sûrement à lire la clé 'fichier'
         // On remplace donc le blob binaire par l'URL complète de l'API de téléchargement
+        $row['extension'] = strlen($row['nomFichier']) < 200 ? strtolower(pathinfo($row['nomFichier'], PATHINFO_EXTENSION)) : 'pdf';
+        unset($row['nomFichier']);
         $row['fichier'] = $base_url . "/api/cours_download.php?id=" . $row['idCours'];
         $row['download_url'] = $row['fichier']; // On garde download_url au cas où
     }

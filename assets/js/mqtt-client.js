@@ -1,5 +1,5 @@
 // MQTT Client for EduBus Messaging
-// Connects to HiveMQ public broker on topic: edubus
+// Broker et topic définis dans config/mqtt.php
 
 class MQTTClient {
     constructor() {
@@ -14,7 +14,7 @@ class MQTTClient {
         this.username = cfg.username || '';
         this.password = cfg.password || '';
         this.displayName = 'Admin';
-        this.brokerAddress = cfg.host || 'mqtt-dashboard.com';
+        this.brokerAddress = cfg.host || '';
         this.websocketPort = Number.isFinite(Number(cfg.websocketPort))
             ? Number(cfg.websocketPort)
             : (Number.isFinite(Number(cfg.port)) ? Number(cfg.port) : 8884);
@@ -31,7 +31,6 @@ class MQTTClient {
         this.seenMessageQueue = [];
         this.maxSeenMessageIds = 500;
         this.reconnectAttempts = 0;
-        this.maxReconnectAttempts = 5;
         this.reconnectDelay = 3000;
         this._lastConnectStartedAt = 0;
         this.historyLoaded = false;
@@ -48,16 +47,19 @@ class MQTTClient {
     // Initialize and connect to HiveMQ Cloud
     connect() {
         this._lastConnectStartedAt = Date.now();
-        console.log('MQTT: Initializing connection...');
-        console.log('MQTT: ClientID:', this.clientId);
-        console.log('MQTT: Topic:', this.topic);
-        console.log('MQTT: Broker:', this.brokerAddress + ':' + this.brokerPort, 'Path:', this.websocketPath, 'SSL:', this.useSSL);
+        this._retryTimer = null;
+        if (!this.brokerAddress) {
+            this.updateStatus(false);
+            const t = document.getElementById('mqtt-status-text');
+            if (t) t.textContent = 'Broker non configuré (config/mqtt.php)';
+            this.loadHistoryFromDb();
+            return;
+        }
         
         const brokerAddress = this.brokerAddress;
         const brokerPort = this.brokerPort;
         
         try {
-            console.log('MQTT: Creating client for', brokerAddress + ':' + brokerPort);
 
             // Clean up any previous client instance before creating a new one
             try {
@@ -74,7 +76,6 @@ class MQTTClient {
 
             // Create MQTT client
             this.client = new Paho.MQTT.Client(brokerAddress, brokerPort, this.websocketPath, this.clientId);
-            console.log('MQTT: Client created successfully');
             
             // Set up handlers
             this.client.onConnectionLost = (responseObject) => this.onConnectionLost(responseObject);
@@ -87,25 +88,15 @@ class MQTTClient {
                 onFailure: (error) => this.onConnectFailure(error),
                 cleanSession: true,
                 keepAliveInterval: 60,
-                timeout: 30,
+                timeout: 15,
                 invocationContext: { state: 'connecting' }
             };
 
             // Only include credentials if provided (public repo safety)
             if (this.username) connectOptions.userName = this.username;
             if (this.password) connectOptions.password = this.password;
-            
-            console.log('MQTT: Attempting connection...', connectOptions);
             this.client.connect(connectOptions);
-            
-            // Add a fallback timeout
-            setTimeout(() => {
-                if (!this.connected) {
-                    console.error('MQTT: Connection timeout after 10s');
-                    this.scheduleReconnect();
-                }
-            }, 10000);
-            
+
         } catch (error) {
             console.error('MQTT: Connection error:', error);
             this.updateStatus(false);
@@ -114,7 +105,6 @@ class MQTTClient {
     }
 
     onConnected() {
-        console.log('MQTT: Connected successfully');
         this.connected = true;
         this.reconnectAttempts = 0;
         this.updateStatus(true);
@@ -122,7 +112,6 @@ class MQTTClient {
         // Subscribe to the topic
         try {
             this.client.subscribe(this.topic, {
-                onSuccess: () => console.log('MQTT: Subscribed to topic: ' + this.topic),
                 onFailure: (error) => console.error('MQTT: Subscribe failed:', error)
             });
         } catch (error) {
@@ -183,7 +172,6 @@ class MQTTClient {
             // If we suspect a clientId collision, rotate the clientId before reconnect.
             if (responseObject.errorCode === 8) {
                 this.clientId = this.generateClientId();
-                console.log('MQTT: Rotated clientId for reconnect:', this.clientId);
             }
 
             this.scheduleReconnect();
@@ -191,11 +179,9 @@ class MQTTClient {
     }
 
     onMessageArrived(message) {
-        console.log('MQTT: Message received from broker:', message);
         
         try {
             const payload = message.payloadString;
-            console.log('MQTT: Message payload string:', payload);
 
             // Accept JSON (our app) AND plain text (HiveMQ Web Client often sends raw text)
             let data;
@@ -213,12 +199,14 @@ class MQTTClient {
                 data = { sender: 'Utilisateur', text: data, timestamp: new Date().toISOString() };
             }
 
+            // L'application mobile utilise id / sentAt / ts
+            data.messageId = data.messageId || data.id;
+            data.timestamp = data.timestamp || data.sentAt || data.ts;
+
             // Normalize alternative sender keys from mobile clients
             if (!data.sender) {
                 data.sender = data.senderName || data.displayName || data.fullName || data.name || 'Utilisateur';
             }
-
-            console.log('MQTT: Normalized message data:', data);
 
             // Add message to history (with dedup)
             this.addMessage(data, false);
@@ -245,9 +233,11 @@ class MQTTClient {
                 messageId: `${this.clientId}-${timestamp.getTime()}-${Math.random().toString(16).slice(2, 10)}`,
                 sender: this.displayName,
                 text: text,
-                timestamp: timestamp.toISOString(),
-                displayTime: this.formatTime(timestamp)
+                timestamp: timestamp.toISOString()
             };
+            // Mêmes champs sous les noms attendus par l'application mobile
+            messageData.id = messageData.messageId;
+            messageData.sentAt = messageData.timestamp;
 
             const message = new Paho.MQTT.Message(JSON.stringify(messageData));
             message.destinationName = this.topic;
@@ -255,7 +245,6 @@ class MQTTClient {
             message.retained = false;
 
             this.client.send(message);
-            console.log('MQTT: Message published');
             
             // Add to local UI immediately.
             // NOTE: broker will echo it back to our subscription; we dedup by messageId.
@@ -268,11 +257,9 @@ class MQTTClient {
     }
 
     addMessage(data, isOwn = false, options = {}) {
-        console.log('MQTT: addMessage called with:', data, 'isOwn:', isOwn);
 
         const messageId = options.messageId || data.messageId || data.message_id || data.id || this.fallbackMessageId(data);
         if (!options.skipDedup && messageId && this.seenMessageIds.has(String(messageId))) {
-            console.log('MQTT: Duplicate message ignored:', messageId);
             return;
         }
 
@@ -280,13 +267,15 @@ class MQTTClient {
             this.markMessageSeen(String(messageId));
         }
         
+        const parsed = new Date(data.timestamp);
+        const when = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
         const message = {
             messageId: messageId ? String(messageId) : undefined,
             sender: data.sender || data.displayName || 'Unknown',
             text: data.text || '',
-            timestamp: data.timestamp || new Date().toISOString(),
-            displayTime: data.displayTime || this.formatTime(new Date(data.timestamp)),
-            isOwn: isOwn || data.sender === this.displayName || data.sender === this.username
+            timestamp: when.toISOString(),
+            displayTime: this.formatTime(when), // jamais le texte reçu du broker
+            isOwn: isOwn || data.sender === this.displayName 
         };
 
         if (!options.skipHistory) {
@@ -297,8 +286,6 @@ class MQTTClient {
         if (this.messageHistory.length > this.maxMessages) {
             this.messageHistory.shift();
         }
-
-        console.log('MQTT: Message added to history. Total in history:', this.messageHistory.length);
         // Render message
         this.renderMessage(message);
 
@@ -314,14 +301,11 @@ class MQTTClient {
             text: text,
             isSystem: true
         };
-        
-        console.log('MQTT: Adding system message:', message);
         this.renderMessage(message);
     }
 
     renderMessage(message) {
         const container = document.getElementById('messages-container');
-        console.log('MQTT: renderMessage - Looking for container:', container);
         
         if (!container) {
             console.error('MQTT: Messages container not found! Make sure you\'re on the Messagerie page, not the modal');
@@ -329,8 +313,6 @@ class MQTTClient {
         }
 
         this.clearPlaceholder(container);
-
-        console.log('MQTT: Rendering message:', message);
         const messageEl = document.createElement('div');
         messageEl.className = 'message-item' + (message.isOwn ? ' own' : '') + (message.isSystem ? ' system' : '');
 
@@ -341,7 +323,7 @@ class MQTTClient {
             const color = this.getColorForUser(message.sender);
             
             messageEl.innerHTML = `
-                <div class="message-avatar" style="background: ${color};">${avatar}</div>
+                <div class="message-avatar" style="background: ${color};">${escapeHtml(avatar)}</div>
                 <div class="message-content">
                     <div class="message-header">
                         <span class="message-name">${escapeHtml(message.sender)}</span>
@@ -354,7 +336,6 @@ class MQTTClient {
 
         container.appendChild(messageEl);
         container.scrollTop = container.scrollHeight;
-        console.log('MQTT: Message rendered successfully. Total messages:', container.children.length);
     }
 
     clearPlaceholder(containerEl) {
@@ -407,7 +388,6 @@ class MQTTClient {
 
     async loadHistoryFromDb() {
         try {
-            console.log('MQTT: Loading history from DB...');
             const form = new FormData();
             form.append('action', 'get_messages');
             form.append('topic', this.topic);
@@ -448,7 +428,6 @@ class MQTTClient {
             }
 
             this.historyLoaded = true;
-            console.log('MQTT: DB history loaded:', messages.length);
         } catch (e) {
             console.warn('MQTT: DB history load error:', e);
             this.clearPlaceholder();
@@ -488,7 +467,6 @@ class MQTTClient {
                 if (!json || !json.success) {
                     console.warn('MQTT: DB save returned non-success:', json);
                 } else {
-                    console.log('MQTT: DB saved message:', json);
                 }
             } catch (e) {
                 // ignore non-JSON response
@@ -539,7 +517,7 @@ class MQTTClient {
                 if (input) input.disabled = false;
             } else {
                 statusIndicator.style.background = 'var(--warning)';
-                statusText.textContent = 'Reconnexion en cours... (vérifiez la console F12)';
+                statusText.textContent = 'Reconnexion en cours... ';
                 const btn = document.getElementById('send-message-btn');
                 const input = document.getElementById('message-input');
                 if (btn) btn.disabled = true;
@@ -565,17 +543,10 @@ class MQTTClient {
     }
 
     scheduleReconnect() {
-        if (this.reconnectAttempts < this.maxReconnectAttempts) {
-            this.reconnectAttempts++;
-            console.log(`MQTT: Scheduling reconnect (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})`);
-            setTimeout(() => this.connect(), this.reconnectDelay);
-        } else {
-            console.error('MQTT: Max reconnection attempts reached');
-            const statusText = document.getElementById('mqtt-status-text');
-            if (statusText) {
-                statusText.textContent = 'Déconnecté (erreur)';
-            }
-        }
+        if (this._retryTimer) return;
+        this.reconnectAttempts++;
+        const delay = Math.min(this.reconnectDelay * this.reconnectAttempts, 30000);
+        this._retryTimer = setTimeout(() => this.connect(), delay);
     }
 
     disconnect() {
@@ -583,6 +554,43 @@ class MQTTClient {
             this.client.disconnect();
             this.connected = false;
             this.updateStatus(false);
+        }
+    }
+
+    async clearAllMessages() {
+        const confirmed = confirm('Êtes-vous sûr de vouloir supprimer TOUS les messages ? Cette action est irréversible.');
+        if (!confirmed) return;
+
+        try {
+            const form = new FormData();
+            form.append('action', 'delete_messages');
+            form.append('topic', this.topic);
+            form.append('delete_all', '1');
+
+            const res = await fetch('handlers/messagerie-handler.php', {
+                method: 'POST',
+                body: form
+            });
+
+            const json = await res.json();
+            if (json && json.success) {
+                // Clear local message history
+                this.messageHistory = [];
+                this.seenMessageIds.clear();
+                this.seenMessageQueue = [];
+                
+                // Clear UI
+                const container = document.getElementById('messages-container');
+                if (container) {
+                    container.innerHTML = '<div class="mqtt-placeholder" style="text-align: center; color: var(--text2); padding: 40px 0;"><i class="fas fa-check-circle" style="font-size: 2rem; margin-bottom: 12px; display: block; color: var(--success);"></i><p>Tous les messages ont été supprimés</p></div>';
+                    container.dataset.mqttCleared = '0';
+                }
+            } else {
+                alert('Erreur lors de la suppression des messages');
+            }
+        } catch (e) {
+            console.error('Error clearing messages:', e);
+            alert('Erreur lors de la suppression des messages');
         }
     }
 }
@@ -599,16 +607,13 @@ let mqttClient = null;
 
 // Initialize MQTT on document ready
 document.addEventListener('DOMContentLoaded', function() {
-    console.log('Initializing MQTT client...');
     
     // Check if Paho MQTT is loaded
     if (typeof Paho !== 'undefined' && typeof Paho.MQTT !== 'undefined') {
-        console.log('Paho MQTT library loaded successfully');
         if (!mqttClient) {
             mqttClient = new MQTTClient();
             mqttClient.connect();
         } else {
-            console.log('MQTT: Client already initialized, skipping re-init');
         }
     } else {
         console.error('MQTT: Paho MQTT library not loaded! Check if mqttws31.min.js is available');
@@ -633,7 +638,14 @@ function sendMessage() {
             input.focus();
         }
     } else {
-        alert('Non connecté au serveur MQTT. Vérifiez la console (F12) pour les détails.');
+        alert('Non connecté au serveur MQTT.');
+    }
+}
+
+// Clear all messages function
+function clearAllMessages() {
+    if (mqttClient) {
+        mqttClient.clearAllMessages();
     }
 }
 

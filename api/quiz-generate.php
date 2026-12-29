@@ -72,6 +72,9 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../handlers/quiz-generator-service.php';
+require_once __DIR__ . '/../includes/core.php';
+eb_require_admin_json();
+session_write_close();
 
 $contentType = $_SERVER['CONTENT_TYPE'] ?? '';
 $payload = [];

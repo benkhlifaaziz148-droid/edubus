@@ -62,6 +62,11 @@ try {
         </button>
     </div>
 
+    <div class="card" style="margin-bottom:20px">
+        <div class="card-header"><div class="card-title"><i class="fas fa-map"></i> <?= $editTrajet ? eb_h($editTrajet['nomTrajet']) : 'Carte de planification' ?></div></div>
+        <div id="map-trajets" style="height:380px;border-radius:12px"></div>
+    </div>
+
     <div class="card">
         <div class="table-wrap">
             <table>
@@ -72,7 +77,7 @@ try {
                         <th>Date prévue</th>
                         <th>Distance</th>
                         <th>Points</th>
-                        <th>Créé le</th>
+                        <th>État</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -97,10 +102,10 @@ try {
                                 <td>
                                     <?php 
                                         $wps = json_decode($t['waypoints_json'] ?? '[]', true);
-                                        echo count($wps) . ' intermédiaires';
+                                        echo count(is_array($wps) ? $wps : []) . ' intermédiaires';
                                     ?>
                                 </td>
-                                <td><?= date('d/m/Y H:i', strtotime($t['created_at'])) ?></td>
+                                <td><?= ['planifie' => '<span class="badge blue">Planifié</span>', 'en_cours' => '<span class="badge green">En cours</span>', 'termine' => '<span class="badge purple">Terminé</span>'][$t['statut']] ?? '' ?></td>
                                 <td>
                                     <div style="display:flex;gap:6px">
                                         <form method="post" style="display:inline">
@@ -134,38 +139,21 @@ try {
 </div>
 
 <script>
-// Auto-open modal when editing
-<?php if (!empty($editTrajet)): ?>
-document.addEventListener('DOMContentLoaded', function() {
-    // Pre-fill the modal with existing data
-    var modal = document.getElementById('modal-plan-trajet');
-    if (modal) {
-        modal.classList.add('show');
-        
-        // Pre-fill the form
-        var trajet = <?php echo json_encode($editTrajet, JSON_UNESCAPED_SLASHES); ?>;
-        
-        document.getElementById('trajet-nom').value = trajet.nomTrajet;
-        
-        var busSelect = document.getElementById('trajet-bus');
-        if (busSelect && trajet.idBus) {
-            for (var i = 0; i < busSelect.options.length; i++) {
-                if (parseInt(busSelect.options[i].value) === parseInt(trajet.idBus)) {
-                    busSelect.options[i].selected = true;
-                    break;
-                }
-            }
-        }
-        
-        if (trajet.date_trajet) {
-            var dateObj = new Date(trajet.date_trajet);
-            var localDate = dateObj.toISOString().slice(0, 16);
-            document.getElementById('trajet-date').value = localDate;
-        }
-        
-        // Wait until we're on the GPS page to apply the route
-        // For now, just store it for when user goes to GPS page
-    }
+document.addEventListener('DOMContentLoaded', () => {
+  const trajet = <?= eb_js($editTrajet ?: null) ?>;
+  const map = EB.map('map-trajets');
+  EB.routePlanner(map, trajet);
+  const modal = document.getElementById('modal-plan-trajet');
+  const date = document.getElementById('trajet-date');
+  if (trajet) {
+    document.getElementById('trajet-nom').value = trajet.nomTrajet;
+    document.getElementById('trajet-bus').value = trajet.idBus || '';
+    if (trajet.date_trajet) date.value = trajet.date_trajet.slice(0, 16).replace(' ', 'T');
+    const cours = JSON.parse(trajet.cours_json || '[]').map(String);
+    [...document.getElementById('cours-select').options].forEach(o => { o.selected = cours.includes(o.value); });
+    modal.classList.add('show');
+  } else if (new URLSearchParams(location.search).has('new')) {
+    modal.classList.add('show');
+  }
 });
-<?php endif; ?>
 </script>

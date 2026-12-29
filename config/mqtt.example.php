@@ -3,8 +3,8 @@
 // Then fill in your real broker credentials.
 
 return [
-    // Broker settings
-    'host' => 'mqtt-dashboard.com',
+    // Broker settings (chat). Must be the SAME broker as the mobile app (lib/mqtt_service.dart)
+    'host' => '',
 
     // TCP ports (for native MQTT clients like Flutter mqtt_client)
     'tcpPort' => 1883,
@@ -33,6 +33,18 @@ return [
         'useSSL' => true,
         'port' => 8884,
         'topic' => 'edubus/location',
+        'username' => '',
+        'password' => '',
+    ],
+
+    // Drowsiness alerts published by the bus camera
+    'alerts' => [
+        'host' => '',
+        'websocketPort' => 8884,
+        'websocketPath' => '/mqtt',
+        'useSSL' => true,
+        'port' => 8884,
+        'topic' => 'driver/alert',
         'username' => '',
         'password' => '',
     ],

@@ -16,6 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/core.php';
 
 $contentType = $_SERVER['CONTENT_TYPE'] ?? '';
 $payload = [];
@@ -40,19 +41,25 @@ if ($idQuiz <= 0 || $idEleve <= 0) {
 }
 
 try {
-    // Ensure score column exists on quiz_assignments (idempotent)
-    try {
-        $pdo->exec("ALTER TABLE quiz_assignments ADD COLUMN score INT DEFAULT NULL");
-    } catch (PDOException $ignore) {
-        // column already exists
+    $stmt = $pdo->prepare("SELECT q.questions_json FROM quiz q, eleve e WHERE q.idQuiz = :q AND e.idEleve = :e AND q.status = 'published'");
+    $stmt->execute([':q' => $idQuiz, ':e' => $idEleve]);
+    $json = $stmt->fetchColumn();
+    if ($json === false) {
+        eb_json(['success' => false, 'message' => 'Quiz ou élève introuvable'], 404);
     }
-    try {
-        $pdo->exec("ALTER TABLE quiz_assignments ADD COLUMN total INT DEFAULT NULL");
-    } catch (PDOException $ignore) {
-    }
-    try {
-        $pdo->exec("ALTER TABLE quiz_assignments ADD COLUMN completed_at DATETIME DEFAULT NULL");
-    } catch (PDOException $ignore) {
+    $questions = eb_quiz_questions($json);
+    $total = count($questions);
+    // Avec les réponses, la note est calculée par le serveur ; sinon elle est seulement contrôlée.
+    if (isset($payload['answers']) && is_array($payload['answers'])) {
+        $score = 0;
+        foreach ($questions as $i => $question) {
+            $given = $payload['answers'][$i] ?? null;
+            if (is_numeric($given) && (int)$given === $question['answer_index']) {
+                $score++;
+            }
+        }
+    } elseif ($score === null || $score < 0 || $score > $total) {
+        eb_json(['success' => false, 'message' => 'Score invalide'], 400);
     }
 
     // Check if assignment exists

@@ -1,6 +1,17 @@
 # Local secrets / environment
 config/mqtt.php
 config/llm.php
+config/supabase.php
+config/device.php
+ai/config.json
 
 # Runtime uploads
 uploads/
+
+# Python cache
+__pycache__/
+
+# Database dumps (contain personal data)
+edubus_final.sql
+edubus (1).sql
+ai/badges_en_attente.json*

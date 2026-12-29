@@ -5,6 +5,8 @@
  */
 
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/core.php';
+eb_require_admin_json();
 
 function ensureMessagesSchema(PDO $pdo): void {
     // Create base table if missing
@@ -72,13 +74,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         if ($action === 'send_message') {
             // Store message in database
-            $sender = $_POST['sender'] ?? 'admin';
+            $sender = mb_substr(trim((string)($_POST['sender'] ?? '')) ?: 'Admin', 0, 255);
             $text = trim($_POST['text'] ?? '');
             $topic = $_POST['topic'] ?? 'edubus/chat';
             $messageId = $_POST['message_id'] ?? null;
             $clientTimestamp = $_POST['timestamp'] ?? null;
             
-            if (empty($text)) {
+            if ($text === '') {
                 http_response_code(400);
                 echo json_encode(['error' => 'Message vide']);
                 exit;
@@ -110,7 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             // Insert into messages table (backward compatible)
             if ($hasUid) {
                 $stmt = $pdo->prepare(
-                    "INSERT INTO messages (message_uid, sender, text, topic, created_at)
+                    "INSERT IGNORE INTO messages (message_uid, sender, text, topic, created_at)
                      VALUES (:message_uid, :sender, :text, :topic, NOW())"
                 );
             } else {
@@ -177,15 +179,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             ]);
         }
         elseif ($action === 'delete_messages') {
-            // Clear old messages (optional cleanup)
-            $days = isset($_POST['days']) ? (int)$_POST['days'] : 7;
+            // Clear old messages or all messages
+            $topic = $_POST['topic'] ?? 'edubus/chat';
+            $deleteAll = isset($_POST['delete_all']) && ($_POST['delete_all'] === '1' || $_POST['delete_all'] === true);
             
-            $stmt = $pdo->prepare(
-                "DELETE FROM messages 
-                 WHERE created_at < DATE_SUB(NOW(), INTERVAL :days DAY)"
-            );
+            if ($deleteAll) {
+                // Delete all messages for the topic
+                $stmt = $pdo->prepare(
+                    "DELETE FROM messages WHERE topic = :topic"
+                );
+                $stmt->bindParam(':topic', $topic);
+            } else {
+                // Delete old messages by days
+                $days = max(1, (int)($_POST['days'] ?? 7)); // 0 ou une valeur non numérique effacerait tout
+                $stmt = $pdo->prepare(
+                    "DELETE FROM messages 
+                     WHERE topic = :topic AND created_at < DATE_SUB(NOW(), INTERVAL :days DAY)"
+                );
+                $stmt->bindParam(':topic', $topic);
+                $stmt->bindParam(':days', $days, PDO::PARAM_INT);
+            }
             
-            $stmt->bindParam(':days', $days, PDO::PARAM_INT);
             $result = $stmt->execute();
             
             if ($result) {

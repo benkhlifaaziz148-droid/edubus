@@ -16,6 +16,8 @@ if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'POST'], true)) {
 }
 
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/core.php';
+eb_require_admin_json(); // renvoie les identifiants du broker
 
 $contentType = $_SERVER['CONTENT_TYPE'] ?? '';
 $payload = $_GET;
@@ -58,26 +60,7 @@ if ($parentId > 0) {
     }
 }
 
-$mqttConfig = [
-    'host' => 'mqtt-dashboard.com',
-    'tcpPort' => 1883,
-    'tlsPort' => 8883,
-    'websocketPort' => 8884,
-    'websocketPath' => '/mqtt',
-    'useSSL' => true,
-    'port' => 8884,
-    'topic' => 'edubus/chat',
-    'username' => '',
-    'password' => '',
-];
-
-$mqttConfigFile = __DIR__ . '/../config/mqtt.php';
-if (file_exists($mqttConfigFile)) {
-    $local = require $mqttConfigFile;
-    if (is_array($local)) {
-        $mqttConfig = array_merge($mqttConfig, $local);
-    }
-}
+$mqttConfig = eb_mqtt_config('chat');
 
 if (!isset($mqttConfig['websocketPort']) && isset($mqttConfig['port'])) {
     $mqttConfig['websocketPort'] = (int)$mqttConfig['port'];

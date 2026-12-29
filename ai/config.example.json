@@ -1,0 +1,9 @@
+{
+  "server_url": "http://ADRESSE_DU_SERVEUR/edubus-admin",
+  "device_key": "",
+  "bus_id": "bus-01",
+  "gemini_api_key": "",
+  "gps_mqtt": { "host": "", "port": 8883, "username": "", "password": "", "topic": "edubus/location" },
+  "alert_mqtt": { "host": "", "port": 8883, "username": "", "password": "", "topic": "driver/alert" },
+  "supabase": { "url": "", "key": "", "table": "rfid" }
+}

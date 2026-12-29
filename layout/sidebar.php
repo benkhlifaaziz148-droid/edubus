@@ -1,5 +1,19 @@
 <aside class="sidebar" id="sidebar">
-  <?php $currentNav = $_GET['page'] ?? 'dashboard'; ?>
+  <?php 
+  $currentNav = $_GET['page'] ?? 'dashboard';
+  $unreadAlertsCount = 0;
+  $absentCount = 0;
+  if (isset($pdo)) {
+      try {
+          $stmtUnread = $pdo->query("SELECT COUNT(*) FROM alerts WHERE read_at IS NULL");
+          $unreadAlertsCount = (int)$stmtUnread->fetchColumn();
+          require_once __DIR__ . '/../includes/presence.php';
+          $absentCount = eb_presence_report($pdo, date('Y-m-d'))['summary']['absent'];
+      } catch (PDOException $e) {
+          // ignore
+      }
+  }
+  ?>
   <a href="?page=dashboard" class="logo">
     <div class="logo-icon"><i class="fas fa-bus"></i></div>
     Edu<span>Bus</span>
@@ -27,7 +41,9 @@
     </a>
     <a href="?page=presence" class="nav-item<?= $currentNav==='presence' ? ' active' : '' ?>">
       <i class="fas fa-clipboard-check nav-icon"></i> Présence
-      <span class="nav-badge">3</span>
+      <?php if ($absentCount > 0): ?>
+      <span class="nav-badge" title="Absents aujourd'hui"><?= $absentCount ?></span>
+      <?php endif; ?>
     </a>
     <a href="?page=rfid_assignments" class="nav-item<?= $currentNav==='rfid_assignments' ? ' active' : '' ?>">
       <i class="fas fa-id-badge nav-icon"></i> Affectation RFID
@@ -54,7 +70,9 @@
     </a>
     <a href="?page=alertes" class="nav-item<?= $currentNav==='alertes' ? ' active' : '' ?>">
       <i class="fas fa-bell nav-icon"></i> Alertes
-      <span class="nav-badge">5</span>
+      <?php if ($unreadAlertsCount > 0): ?>
+      <span class="nav-badge"><?= $unreadAlertsCount ?></span>
+      <?php endif; ?>
     </a>
     <a href="?page=credentials" class="nav-item<?= $currentNav==='credentials' ? ' active' : '' ?>">
       <i class="fas fa-key nav-icon"></i> Identifiants
@@ -68,12 +86,14 @@
   </nav>
   <div class="sidebar-footer">
     <div class="user-card">
-      <div class="avatar">AD</div>
-      <div>
-        <div style="font-size:.82rem;font-weight:600;color:var(--text)">Admin Principal</div>
-        <div style="font-size:.72rem;color:var(--text3)">admin@ecole.edu</div>
-      </div>
-      <i class="fas fa-ellipsis-v" style="margin-left:auto;color:var(--text3);font-size:.8rem"></i>
+      <div class="avatar"><?= eb_h(mb_strtoupper(mb_substr($_SESSION['admin_name'] ?? 'A', 0, 2))) ?></div>
+      <a href="?page=settings" style="text-decoration:none;min-width:0;flex:1">
+        <div style="font-size:.82rem;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis"><?= eb_h($_SESSION['admin_name'] ?? '') ?></div>
+        <div style="font-size:.72rem;color:var(--text3);overflow:hidden;text-overflow:ellipsis"><?= eb_h($_SESSION['admin_email'] ?? '') ?></div>
+      </a>
+      <form method="post" action="login.php?logout" style="margin-left:auto">
+        <button class="icon-btn" title="Se déconnecter" aria-label="Se déconnecter"><i class="fas fa-sign-out-alt"></i></button>
+      </form>
     </div>
   </div>
 </aside>

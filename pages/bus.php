@@ -43,10 +43,12 @@ $drivers = $driverStmt->fetchAll(PDO::FETCH_ASSOC);
 
 $total = count($buses);
 $active = 0;
-foreach ($buses as $b) {
-    if (in_array($b['status'] ?? '', ['active','late','alert'])) {
-        $active++;
-    }
+try {
+    $active = (int)$pdo->query(
+        "SELECT COUNT(DISTINCT idBus) FROM gps WHERE dateHeure >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)"
+    )->fetchColumn();
+} catch (PDOException $e) {
+    $active = count(array_filter($buses, fn($b) => !empty($b['idchauffeur'])));
 }
 
 $successMessage = null;
@@ -73,7 +75,7 @@ if (!empty($_SESSION['flash_error'])) {
     <?php endif; ?>
     <div class="section-header">
       <div><div class="section-title">Gestion des Bus</div>
-          <div class="section-subtitle"><?= htmlspecialchars("$total bus enregistrés · $active actifs") ?></div>
+          <div class="section-subtitle"><?= htmlspecialchars("$total bus enregistrés · $active avec activité GPS récente") ?></div>
       </div>
       <button class="btn btn-primary" onclick="document.getElementById('modal-bus').classList.add('show')"><i class="fas fa-plus"></i> Ajouter Bus</button>
     </div>
@@ -126,9 +128,6 @@ if (!empty($_SESSION['flash_error'])) {
 
 <script>
 // pass PHP data into javascript for existing frontend logic
-window.buses = <?= json_encode($buses, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;
-window.drivers = <?= json_encode($drivers, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;
-console.log('bus.php delivered buses count', <?= $total ?>);
 
 // simple client-side search and filter
 document.getElementById('bus-search') && document.getElementById('bus-search').addEventListener('input', function() {

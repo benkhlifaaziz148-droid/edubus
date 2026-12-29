@@ -1,396 +1,271 @@
 <?php
-// Élèves POST handler - process before any HTML output
-require_once __DIR__ . "/../db.php";
+// Élèves : traitement des formulaires avant tout affichage HTML
+require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/core.php';
+eb_require_admin_json();
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+/** Erreur dont le message peut être montré à l'administrateur. */
+class EleveException extends RuntimeException {}
 
-// if edit_eleve is in POST, redirect with get param to show modal
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['edit_eleve'])) {
-    $eleveId = intval($_POST['edit_eleve']);
-    error_log("DEBUG: edit_eleve POST received for ID: " . $eleveId);
-    header('Location: ?page=eleves&edit='.$eleveId, true, 302);
+function eleves_redirect(string $extra = ''): void {
+    header('Location: ?page=eleves' . $extra);
     exit;
 }
 
-// handle CSV import
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_eleves_csv']) && isset($_FILES['csv_file'])) {
-    if ($_FILES['csv_file']['error'] === UPLOAD_ERR_OK) {
-        $tmpName = $_FILES['csv_file']['tmp_name'];
-        if (($handle = fopen($tmpName, 'r')) !== false) {
-            // Read header
-            $header = fgetcsv($handle, 1000, ",");
-            // If comma parsing gives only 1 column, maybe it's semicolon separated
-            if (count($header) === 1 && strpos($header[0], ';') !== false) {
-                rewind($handle);
-                $header = fgetcsv($handle, 1000, ";");
-                $delimiter = ";";
-            } else {
-                $delimiter = ",";
-            }
-            // Normalize headers
-            $hMap = [];
-            foreach ($header as $idx => $colName) {
-                $clean = strtolower(trim($colName));
-                $hMap[$clean] = $idx;
-            }
-            
-            $successCount = 0;
-            $errorCount = 0;
+function eleves_random_password(): string {
+    return substr(strtr(base64_encode(random_bytes(12)), '+/=', 'xyz'), 0, 10);
+}
 
-            while (($data = fgetcsv($handle, 1000, $delimiter)) !== false) {
-                // Find indices or default to null
-                $val = function($key) use ($hMap, $data) {
-                    foreach ($hMap as $k => $idx) {
-                        if (strpos($k, $key) !== false && isset($data[$idx])) return trim($data[$idx]);
-                    }
-                    return null;
-                };
-
-                $prenom = $val('prenom');
-                $nom = $val('nom');
-                if (!$prenom && !$nom) { // skip empty row
-                    continue; 
-                }
-
-                $email = $val('email') ?: null;
-                $classe = $val('class') ?: ($val('niveau') ?: null);
-                
-                $nomParent = $val('nomparent') ?: ($val('parentnom') ?: ($nom ?: ''));
-                $prenomParent = $val('prenomparent') ?: ($val('parentprenom') ?: '');
-                $emailParent = $val('emailparent') ?: null;
-                $telParent = $val('tel') ?: ($val('phone') ?: null);
-
-                // Find or insert parent
-                $parentId = null;
-                if ($nomParent || $prenomParent || $emailParent) {
-                    if ($emailParent) {
-                        $check = $pdo->prepare("SELECT idparent FROM parent WHERE email_parent = ? LIMIT 1");
-                        $check->execute([$emailParent]);
-                        $parentId = $check->fetchColumn();
-                    }
-                    if (!$parentId) {
-                        try {
-                            $pstmt = $pdo->prepare("INSERT INTO parent (nomparent, prenomparent, tel, email_parent) VALUES (?, ?, ?, ?)");
-                            $pstmt->execute([$nomParent, $prenomParent, $telParent, $emailParent]);
-                            $parentId = $pdo->lastInsertId();
-                        } catch (PDOException $e) {
-                            $errorCount++;
-                            continue;
-                        }
-                    }
-                }
-
-                // Insert student
-                try {
-                    $insert = $pdo->prepare("INSERT INTO eleve (prenomeleve, nomeleve, email_eleve, classe, idparent, password_eleve) VALUES (?, ?, ?, ?, ?, ?)");
-                    $insert->execute([$prenom, $nom, $email, $classe, $parentId, password_hash('123456', PASSWORD_DEFAULT)]);
-                    $successCount++;
-                } catch (PDOException $e) {
-                    $errorCount++;
-                }
-            }
-            fclose($handle);
-            
-            if ($successCount > 0) {
-                $_SESSION['flash_success'] = "$successCount élève(s) importé(s) avec succès." . ($errorCount > 0 ? " ($errorCount erreur(s))" : "");
-            } else {
-                $_SESSION['flash_error'] = "Aucun élève n'a été importé. Vérifiez le format du fichier.";
-            }
-        } else {
-            $_SESSION['flash_error'] = "Impossible de lire le fichier.";
+/** Libellé d'une erreur d'unicité MySQL. */
+function eleves_db_error(PDOException $e): string {
+    if (($e->errorInfo[1] ?? 0) == 1062) {
+        if (stripos($e->getMessage(), 'email_parent') !== false) {
+            return "L'email du parent est déjà utilisé.";
         }
-    } else {
-        $_SESSION['flash_error'] = "Erreur lors de l'upload du fichier.";
+        if (stripos($e->getMessage(), 'email') !== false) {
+            return "L'email de l'élève est déjà utilisé.";
+        }
+        return 'Cette carte RFID est déjà utilisée.';
     }
-    header('Location: ?page=eleves');
-    exit;
+    error_log('eleves handler: ' . $e->getMessage());
+    return "Erreur lors de l'enregistrement.";
 }
 
-// handle DELETE student
-if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["delete_eleve"])) {
-    $eleveId = intval($_POST["delete_eleve"]);
+/** Crée ou met à jour le parent ; retourne son id, ou null si aucun nom n'est donné. */
+function eleves_save_parent(PDO $pdo, array $in, ?int $current): ?int {
+    $name = trim(preg_replace('/\s+/', ' ', (string)($in['parent'] ?? '')));
+    if ($name === '') {
+        return null;
+    }
+    [$nom, $prenom] = array_pad(explode(' ', $name, 2), 2, '');
+    $tel = trim((string)($in['parent_phone'] ?? '')) ?: null;
+    $email = trim((string)($in['parent_email'] ?? '')) ?: null;
+    $pwd = (string)($in['parent_password'] ?? '');
+    if ($email !== null) {
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new EleveException("L'email du parent est invalide.");
+        }
+        $s = $pdo->prepare('SELECT idparent FROM parent WHERE email_parent = ?');
+        $s->execute([$email]);
+        $owner = $s->fetchColumn();
+        if ($owner && (int)$owner !== $current) {
+            // Email d'un parent existant : l'élève lui est rattaché (frères et sœurs), sans modifier sa fiche.
+            return (int)$owner;
+        }
+    }
+    if ($current) {
+        $pdo->prepare('UPDATE parent SET nomparent=?, prenomparent=?, tel=?, email_parent=COALESCE(?, email_parent) WHERE idparent=?')
+            ->execute([$nom, $prenom, $tel, $email, $current]);
+        if ($pwd !== '') {
+            $pdo->prepare('UPDATE parent SET password_parent=? WHERE idparent=?')->execute([password_hash($pwd, PASSWORD_DEFAULT), $current]);
+        }
+        return $current;
+    }
+    // Sans mot de passe saisi, le compte reste inutilisable jusqu'à sa réinitialisation (page Identifiants).
+    $pdo->prepare('INSERT INTO parent (nomparent, prenomparent, tel, email_parent, password_parent) VALUES (?,?,?,?,?)')
+        ->execute([$nom, $prenom, $tel, $email, password_hash($pwd !== '' ? $pwd : eleves_random_password(), PASSWORD_DEFAULT)]);
+    return (int)$pdo->lastInsertId();
+}
+
+function eleves_import_csv(PDO $pdo, string $path): array {
+    $raw = (string)file_get_contents($path);
+    if (strncmp($raw, "\xEF\xBB\xBF", 3) === 0) {
+        $raw = substr($raw, 3);
+    }
+    if (!mb_check_encoding($raw, 'UTF-8')) {
+        $raw = mb_convert_encoding($raw, 'UTF-8', 'Windows-1252'); // CSV enregistré par Excel
+    }
+    if (trim($raw) === '') {
+        throw new EleveException('Le fichier est vide.');
+    }
+    $h = fopen('php://temp', 'r+');
+    fwrite($h, $raw);
+    rewind($h);
+    $first = (string)strtok($raw, "\n");
+    $sep = substr_count($first, ';') > substr_count($first, ',') ? ';' : ',';
+    $aliases = [
+        'prenom' => ['prenom', 'prenomeleve'], 'nom' => ['nom', 'nomeleve'], 'email' => ['email', 'emaileleve'],
+        'classe' => ['classe', 'class', 'niveau'], 'nomparent' => ['nomparent', 'parentnom'],
+        'prenomparent' => ['prenomparent', 'parentprenom'], 'emailparent' => ['emailparent', 'parentemail'],
+        'tel' => ['tel', 'telephone', 'telparent', 'telephoneparent', 'phone'],
+        'naissance' => ['naissance', 'datenaissance', 'datedenaissance'],
+    ];
+    $cols = [];
+    foreach (fgetcsv($h, 0, $sep) ?: [] as $i => $c) {
+        $c = strtr(mb_strtolower((string)$c, 'UTF-8'), ['é' => 'e', 'è' => 'e', 'ê' => 'e', 'à' => 'a', 'ç' => 'c']);
+        $c = preg_replace('/[^a-z]/', '', $c);
+        foreach ($aliases as $key => $names) {
+            if (in_array($c, $names, true)) {
+                $cols[$key] = $cols[$key] ?? $i;
+            }
+        }
+    }
+    if (!isset($cols['nom'], $cols['prenom'])) {
+        throw new EleveException('Colonnes « nom » et « prenom » introuvables dans la première ligne.');
+    }
+    $ok = 0;
+    $errors = [];
+    $line = 1;
+    while (($data = fgetcsv($h, 0, $sep)) !== false) {
+        $line++;
+        $v = static fn(string $k) => isset($cols[$k]) ? trim((string)($data[$cols[$k]] ?? '')) : '';
+        if ($v('nom') === '' && $v('prenom') === '') {
+            continue;
+        }
+        try {
+            if ($v('nom') === '' || $v('prenom') === '') {
+                throw new EleveException('nom ou prénom manquant');
+            }
+            if ($v('email') !== '' && !filter_var($v('email'), FILTER_VALIDATE_EMAIL)) {
+                throw new EleveException("email de l'élève invalide");
+            }
+            $birth = null;
+            if ($v('naissance') !== '') {
+                $d = DateTime::createFromFormat('!Y-m-d', $v('naissance')) ?: DateTime::createFromFormat('!d/m/Y', $v('naissance'));
+                $birth = $d ? $d->format('Y-m-d') : null;
+            }
+            $pdo->beginTransaction();
+            $parent = null;
+            if ($v('nomparent') . $v('prenomparent') . $v('emailparent') !== '') {
+                $pnom = $v('nomparent') ?: $v('nom');
+                if ($v('emailparent') === '') { // sans email, on retrouve le parent par nom + téléphone
+                    $s = $pdo->prepare('SELECT idparent FROM parent WHERE nomparent = ? AND prenomparent = ? AND tel <=> ? LIMIT 1');
+                    $s->execute([$pnom, $v('prenomparent'), $v('tel') ?: null]);
+                    $parent = $s->fetchColumn() ?: null;
+                }
+                $parent = $parent ? (int)$parent : eleves_save_parent($pdo, [
+                    'parent' => str_replace(' ', '-', $pnom) . ' ' . $v('prenomparent'), 'parent_phone' => $v('tel'), 'parent_email' => $v('emailparent'),
+                ], null);
+            }
+            $pdo->prepare('INSERT INTO eleve (prenomeleve, nomeleve, email_eleve, classe, datedenaissance, idparent, password_eleve) VALUES (?,?,?,?,?,?,?)')
+                ->execute([$v('prenom'), $v('nom'), $v('email') ?: null, $v('classe') ?: null, $birth, $parent, password_hash(eleves_random_password(), PASSWORD_DEFAULT)]);
+            $pdo->commit();
+            $ok++;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $errors[] = "ligne $line : " . ($e instanceof PDOException ? eleves_db_error($e) : $e->getMessage());
+        }
+    }
+    return [$ok, $errors];
+}
+
+if (isset($_POST['edit_eleve'])) {
+    eleves_redirect('&edit=' . (int)$_POST['edit_eleve']);
+}
+
+if (isset($_POST['import_eleves_csv'])) {
     try {
-        $stmt = $pdo->prepare("DELETE FROM eleve WHERE idEleve = :id");
-        $stmt->execute([":id" => $eleveId]);
-        $_SESSION["flash_success"] = "Élève supprimé avec succès !";
+        if (($_FILES['csv_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            throw new EleveException("Erreur lors de l'envoi du fichier.");
+        }
+        [$ok, $errors] = eleves_import_csv($pdo, $_FILES['csv_file']['tmp_name']);
+        if ($ok) {
+            $_SESSION['flash_success'] = "$ok élève(s) importé(s). Générez leurs mots de passe dans « Identifiants ».";
+        }
+        if ($errors) {
+            $_SESSION['flash_error'] = count($errors) . ' ligne(s) ignorée(s) — ' . implode(' ; ', array_slice($errors, 0, 5));
+        } elseif (!$ok) {
+            $_SESSION['flash_error'] = 'Aucun élève trouvé dans le fichier.';
+        }
+    } catch (EleveException $e) {
+        $_SESSION['flash_error'] = $e->getMessage();
+    }
+    eleves_redirect();
+}
+
+if (isset($_POST['delete_eleve'])) {
+    $id = (int)$_POST['delete_eleve'];
+    try {
+        $pdo->beginTransaction();
+        $pdo->prepare('UPDATE rfid SET idEleve = NULL WHERE idEleve = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM quiz_assignments WHERE idEleve = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM eleve WHERE idEleve = ?')->execute([$id]);
+        $pdo->commit();
+        $_SESSION['flash_success'] = 'Élève supprimé avec succès !';
     } catch (PDOException $e) {
-        error_log("Failed deleting eleve: ".$e->getMessage());
-        $_SESSION["flash_error"] = "Erreur lors de la suppression de l'élève.";
+        $pdo->rollBack();
+        error_log('Failed deleting eleve: ' . $e->getMessage());
+        $_SESSION['flash_error'] = "Erreur lors de la suppression de l'élève.";
     }
-    header("Location: ?page=eleves");
-    exit;
+    eleves_redirect();
 }
 
-// handle UPDATE student
-if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["update_eleve"])) {
-    $eleveId = intval($_POST["update_eleve"]);
-    
-    // Fetch current eleve data to get parentId
-    $stmt = $pdo->prepare(
-        'SELECT e.*, p.idparent
-         FROM eleve e
-         LEFT JOIN parent p ON e.idparent = p.idparent
-         WHERE e.idEleve = :id'
-    );
-    $stmt->execute([':id' => $eleveId]);
-    $editEleve = $stmt->fetch(PDO::FETCH_ASSOC);
-    
-    $prenom = $_POST["prenom"] ?? "";
-    $nom = $_POST["nom"] ?? "";
-    $classe = $_POST["classe"] ?? "";
-    $birth = $_POST["birth"] ?? null;
-    $email = $_POST["email"] ?? "";
-    $password = $_POST["password"] ?? "";
-    $rfid = $_POST["rfid"] ?? "";
-    $bus = $_POST["bus"] ?: null;
-
-    // parent inputs (name required to create/update)
-    $parentName = trim($_POST["parent"] ?? "");
-    $parentPhone = $_POST["parent_phone"] ?? "";
-    $parentEmail = $_POST["parent_email"] ?? "";
-    $parentPassword = $_POST["parent_password"] ?? "";
-    $parentId = $editEleve['idparent'] ?? null;
-
-    if ($email === '') {
-        $email = null;
-    }
-    if ($parentEmail === '') {
-        $parentEmail = null;
-    }
-    if ($rfid === '') {
-        $rfid = null;
-    }
-
-    // sync parent record if necessary
-    if ($parentName !== "") {
-        $parts = explode(" ", $parentName, 2);
-        $nomParent = $parts[0];
-        $prenomParent = $parts[1] ?? "";
-        if ($parentId) {
-            // ensure email uniqueness: if changed email matches another parent, keep existing
-            if (!empty($parentEmail)) {
-                $chk = $pdo->prepare("SELECT idparent FROM parent WHERE email_parent = :email AND idparent != :id LIMIT 1");
-                $chk->execute([':email'=>$parentEmail,':id'=>$parentId]);
-                if ($chk->fetchColumn()) {
-                    // email belongs to different parent, ignore update to email
-                    $parentEmail = null;
-                }
-            }
-            $pstmt = $pdo->prepare(
-                "UPDATE parent SET nomparent = :nom, prenomparent = :prenom, tel = :tel" .
-                (!empty($parentEmail) ? ", email_parent = :email" : "") .
-                ($parentPassword !== '' ? ", password_parent = :pwd" : "") .
-                " WHERE idparent = :id"
-            );
-            $pParams = [
-                ':nom' => $nomParent,
-                ':prenom' => $prenomParent,
-                ':tel' => $parentPhone,
-                ':id' => $parentId,
-            ];
-            if (!empty($parentEmail)) {
-                $pParams[':email'] = $parentEmail;
-            }
-            if ($parentPassword !== '') {
-                $pParams[':pwd'] = password_hash($parentPassword, PASSWORD_DEFAULT);
-            }
-            $pstmt->execute($pParams);
-        } else {
-            // before inserting, check for existing by email
-            if (!empty($parentEmail)) {
-                $check = $pdo->prepare("SELECT idparent FROM parent WHERE email_parent = :email LIMIT 1");
-                $check->execute([":email"=>$parentEmail]);
-                $existing = $check->fetchColumn();
-                if ($existing) {
-                    $parentId = $existing;
-                }
-            }
-            if (!$parentId) {
-                $pstmt = $pdo->prepare(
-                    "INSERT INTO parent (nomparent, prenomparent, tel, email_parent, password_parent) VALUES (:nom, :prenom, :tel, :email, :pwd)"
-                );
-                $pstmt->execute([
-                    ':nom' => $nomParent,
-                    ':prenom' => $prenomParent,
-                    ':tel' => $parentPhone,
-                    ':email' => $parentEmail,
-                    ':pwd' => $parentPassword !== '' ? password_hash($parentPassword, PASSWORD_DEFAULT) : '',
-                ]);
-                $parentId = $pdo->lastInsertId();
-            }
-        }
-    }
-
-    if ($bus !== null) {
-        $bus = intval($bus);
-        if ($bus === 0) {
-            $bus = null;
-        }
-        $check = $pdo->prepare("SELECT 1 FROM bus WHERE idBus = :id");
-        $check->execute([":id" => $bus]);
-        if (!$check->fetch()) {
-            $bus = null;
-        }
-    }
-
-    // if a valid RFID was selected, remove it from the pool
-    if ($rfid !== "") {
-        $del = $pdo->prepare("DELETE FROM rfid WHERE codeRfid = :code");
-        $del->execute([":code" => $rfid]);
-    }
-
+if (isset($_POST['add_eleve']) || isset($_POST['update_eleve'])) {
+    $id = isset($_POST['update_eleve']) ? (int)$_POST['update_eleve'] : 0;
+    $t = static fn(string $k) => trim((string)($_POST[$k] ?? ''));
     try {
-        $updateFields = "prenomeleve = :prenom, nomeleve = :nom, classe = :classe, datedenaissance = :birth, rfidCode = :rfid, idBus = :bus, email_eleve = :email";
-        $params = [
-            ":prenom" => $prenom,
-            ":nom" => $nom,
-            ":classe" => $classe,
-            ":birth" => $birth,
-            ":rfid" => $rfid,
-            ":bus" => $bus,
-            ":email" => $email,
-            ":id" => $eleveId,
+        $old = null;
+        if ($id) {
+            $s = $pdo->prepare('SELECT * FROM eleve WHERE idEleve = ?');
+            $s->execute([$id]);
+            if (!($old = $s->fetch())) {
+                throw new EleveException('Élève introuvable.');
+            }
+        }
+        if ($t('prenom') === '' || $t('nom') === '') {
+            throw new EleveException('Le prénom et le nom sont obligatoires.');
+        }
+        if ($t('email') !== '' && !filter_var($t('email'), FILTER_VALIDATE_EMAIL)) {
+            throw new EleveException("L'email de l'élève est invalide.");
+        }
+        $bus = (int)$t('bus') ?: null;
+        if ($bus) {
+            $s = $pdo->prepare('SELECT capacite, (SELECT COUNT(*) FROM eleve WHERE idBus = b.idBus AND idEleve <> ?) AS n FROM bus b WHERE idBus = ?');
+            $s->execute([$id, $bus]);
+            $b = $s->fetch();
+            if (!$b) {
+                $bus = null;
+            } elseif ((int)$b['capacite'] > 0 && (int)$b['n'] >= (int)$b['capacite']) {
+                throw new EleveException("Ce bus est complet ({$b['capacite']} places).");
+            }
+        }
+        $rfid = $t('rfid') ?: null;
+        $pdo->beginTransaction();
+        if ($rfid !== null && $rfid !== ($old['rfidCode'] ?? null)) {
+            $s = $pdo->prepare("SELECT 1 FROM rfid WHERE codeRfid = ? AND statut = 'actif' AND (idEleve IS NULL OR idEleve = ?) FOR UPDATE");
+            $s->execute([$rfid, $id]);
+            if (!$s->fetchColumn()) {
+                throw new EleveException("La carte RFID choisie n'est pas disponible.");
+            }
+        }
+        $f = [
+            'prenomeleve' => $t('prenom'), 'nomeleve' => $t('nom'), 'classe' => $t('classe') ?: null,
+            'datedenaissance' => $t('birth') !== '' ? eb_valid_date($t('birth'), '') ?: null : null,
+            'rfidCode' => $rfid, 'idBus' => $bus, 'email_eleve' => $t('email') ?: null,
+            'idparent' => eleves_save_parent($pdo, $_POST, $old && $old['idparent'] ? (int)$old['idparent'] : null),
         ];
-        // parent relationship handling
-        if ($parentName === "") {
-            $updateFields .= ", idparent = NULL";
-        } elseif (!empty($parentId)) {
-            $updateFields .= ", idparent = :parent";
-            $params[':parent'] = $parentId;
+        $pwd = (string)($_POST['password'] ?? '');
+        if ($pwd !== '' || !$id) {
+            $f['password_eleve'] = password_hash($pwd !== '' ? $pwd : eleves_random_password(), PASSWORD_DEFAULT);
         }
-        if ($password !== "") {
-            $params[":password"] = password_hash($password, PASSWORD_DEFAULT);
-            $updateFields .= ", password_eleve = :password";
+        if ($id) {
+            $pdo->prepare('UPDATE eleve SET ' . implode(', ', array_map(static fn($k) => "$k = ?", array_keys($f))) . ' WHERE idEleve = ?')
+                ->execute(array_merge(array_values($f), [$id]));
+        } else {
+            $pdo->prepare('INSERT INTO eleve (' . implode(', ', array_keys($f)) . ') VALUES (' . implode(',', array_fill(0, count($f), '?')) . ')')
+                ->execute(array_values($f));
+            $id = (int)$pdo->lastInsertId();
         }
-        $update = $pdo->prepare("UPDATE eleve SET $updateFields WHERE idEleve = :id");
-        $update->execute($params);
-        $_SESSION["flash_success"] = "Élève modifié avec succès !";
-    } catch (PDOException $e) {
-        error_log("Failed updating eleve: ".$e->getMessage());
-        $_SESSION["flash_error"] = "Erreur lors de la modification de l'élève.";
+        $pdo->prepare('UPDATE rfid SET idEleve = NULL WHERE idEleve = ? AND NOT (codeRfid <=> ?)')->execute([$id, $rfid]);
+        if ($rfid !== null) {
+            $pdo->prepare('UPDATE rfid SET idEleve = ? WHERE codeRfid = ?')->execute([$id, $rfid]);
+        }
+        $pdo->commit();
+        $_SESSION['flash_success'] = $old ? 'Élève modifié avec succès !'
+            : 'Élève ajouté avec succès !' . ($pwd === '' ? ' Générez son mot de passe dans « Identifiants ».' : '');
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if ($e instanceof PDOException) {
+            $_SESSION['flash_error'] = eleves_db_error($e);
+        } elseif ($e instanceof EleveException) {
+            $_SESSION['flash_error'] = $e->getMessage();
+        } else {
+            throw $e;
+        }
     }
-    header("Location: ?page=eleves");
-    exit;
+    eleves_redirect();
 }
-
-// handle form submission for adding a student
-if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["add_eleve"])) {
-    $prenom = $_POST["prenom"] ?? "";
-    $nom = $_POST["nom"] ?? "";
-    $classe = $_POST["classe"] ?? "";
-    $birth = $_POST["birth"] ?? null;
-    $email = $_POST["email"] ?? "";
-    $password = $_POST["password"] ?? "";
-    $rfid = $_POST["rfid"] ?? "";
-    $bus = $_POST["bus"] ?: null;
-    $parentName = trim($_POST["parent"] ?? "");
-    $parentPhone = $_POST["parent_phone"] ?? "";
-    $parentEmail = $_POST["parent_email"] ?? "";
-    $parentPassword = $_POST["parent_password"] ?? "";
-
-    if ($email === '') {
-        $email = null;
-    }
-    if ($parentEmail === '') {
-        $parentEmail = null;
-    }
-    $parentId = null;
-    if ($parentName !== "") {
-        $parts = explode(" ", $parentName, 2);
-        $nomParent = $parts[0];
-        $prenomParent = $parts[1] ?? "";
-        // if email provided, try to find existing parent
-        if (!empty($parentEmail)) {
-            $check = $pdo->prepare("SELECT idparent FROM parent WHERE email_parent = :email LIMIT 1");
-            $check->execute([":email" => $parentEmail]);
-            $found = $check->fetchColumn();
-            if ($found) {
-                $parentId = $found;
-                // optionally update contact info
-                $up = $pdo->prepare(
-                    "UPDATE parent SET nomparent=:nom, prenomparent=:prenom, tel=:tel" .
-                    ($parentPassword !== '' ? ", password_parent=:pwd" : "") .
-                    " WHERE idparent=:id"
-                );
-                $params = [':nom'=>$nomParent,':prenom'=>$prenomParent,':tel'=>$parentPhone,':id'=>$parentId];
-                if ($parentPassword !== '') {
-                    $params[':pwd'] = password_hash($parentPassword, PASSWORD_DEFAULT);
-                }
-                $up->execute($params);
-            }
-        }
-        if (!$parentId) {
-            $pstmt = $pdo->prepare(
-                "INSERT INTO parent (nomparent, prenomparent, tel, email_parent, password_parent) VALUES (:nom, :prenom, :tel, :email, :pwd)"
-            );
-            $pstmt->execute([
-                ":nom" => $nomParent,
-                ":prenom" => $prenomParent,
-                ":tel" => $parentPhone,
-                ":email" => $parentEmail,
-                ":pwd" => $parentPassword !== "" ? password_hash($parentPassword, PASSWORD_DEFAULT) : '',
-            ]);
-            $parentId = $pdo->lastInsertId();
-        }
-    }
-
-    if ($bus !== null) {
-        $bus = intval($bus);
-        if ($bus === 0) {
-            $bus = null;
-        }
-    }
-
-    if ($bus !== null) {
-        $check = $pdo->prepare("SELECT 1 FROM bus WHERE idBus = :id");
-        $check->execute([":id" => $bus]);
-        if (!$check->fetch()) {
-            $bus = null;
-        }
-    }
-
-    // Vérification RFID : existe et non attribué
-    if ($rfid !== "") {
-        $checkRfid = $pdo->prepare("SELECT codeRfid FROM rfid WHERE codeRfid = :code AND statut='actif' AND idEleve IS NULL");
-        $checkRfid->execute([":code" => $rfid]);
-        if (!$checkRfid->fetchColumn()) {
-            $_SESSION["flash_error"] = "Le RFID sélectionné n'est pas disponible ou déjà utilisé.";
-            header("Location: ?page=eleves");
-            exit;
-        }
-        // suppression du RFID de la table
-        $del = $pdo->prepare("DELETE FROM rfid WHERE codeRfid = :code");
-        $del->execute([":code" => $rfid]);
-    }
-
-    try {
-        $insert = $pdo->prepare(
-            "INSERT INTO eleve (prenomeleve, nomeleve, classe, datedenaissance, rfidCode, idBus, idparent, email_eleve, password_eleve)
-             VALUES (:prenom, :nom, :classe, :birth, :rfid,
-                     (SELECT idBus FROM bus WHERE idBus = :bus),
-                     :parent, :email, :pwd)"
-        );
-        $insert->execute([
-            ":prenom" => $prenom,
-            ":nom" => $nom,
-            ":classe" => $classe,
-            ":birth" => $birth,
-            ":rfid" => $rfid,
-            ":bus" => $bus,
-            ":parent" => $parentId,
-            ":email" => $email,
-            ":pwd" => password_hash($password, PASSWORD_DEFAULT),
-        ]);
-        $_SESSION["flash_success"] = "Élève ajouté avec succès !";
-    } catch (PDOException $e) {
-        error_log("Failed inserting eleve: ".$e->getMessage());
-        $_SESSION["flash_error"] = "Erreur lors de l'ajout de l'élève.";
-    }
-
-    header("Location: ?page=eleves");
-    exit;
-}
-
-?>

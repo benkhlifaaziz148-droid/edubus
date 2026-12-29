@@ -61,10 +61,10 @@ function h(?string $s): string {
 
 $editQuizPayload = null;
 if (!empty($editQuiz['questions_json'])) {
+    // Certains quiz générés sont une simple liste avec d'autres noms de champs
     $decoded = json_decode($editQuiz['questions_json'], true);
-    if (is_array($decoded)) {
-        $editQuizPayload = $decoded;
-    }
+    $editQuizPayload = is_array($decoded) && isset($decoded['questions']) ? $decoded : ['title' => $editQuiz['titre']];
+    $editQuizPayload['questions'] = eb_quiz_questions($editQuiz['questions_json']);
 }
 ?>
 
@@ -117,7 +117,7 @@ if (!empty($editQuiz['questions_json'])) {
             <option value="">— Sélectionner un cours —</option>
             <?php foreach ($courses as $c): ?>
               <option value="<?= (int)$c['idCours'] ?>" data-type="<?= h($c['typeContenu'] ?? '') ?>">
-                <?= h(($c['titre'] ?? '') . ' — ' . ($c['typeContenu'] ?? '') . ' — ' . ($c['fichier'] ?? '')) ?>
+                <?= h(($c['titre'] ?? '') . ' — ' . ($c['typeContenu'] ?? '')) ?>
               </option>
             <?php endforeach; ?>
           </select>
@@ -147,7 +147,7 @@ if (!empty($editQuiz['questions_json'])) {
           <input type="hidden" name="add_quiz" value="1" />
         <?php endif; ?>
 
-        <input type="hidden" name="idCours" id="form-idCours" value="<?= $editQuiz ? (int)($editQuiz['idCours'] ?? 0) : '' ?>" />
+        <input type="hidden" name="idCours" id="form-idCours" value="<?= $editQuiz ? (int)$editQuiz['idCours'] ?: '' : '' ?>" />
         <input type="hidden" name="questions_json" id="questions_json" value="" />
 
         <div class="form-row">
@@ -193,7 +193,7 @@ if (!empty($editQuiz['questions_json'])) {
       </div>
       <div class="card-body">
         <?php if (empty($quizzes)): ?>
-          <div style="padding:10px 12px;color:var(--text2)">Aucun quiz (ou migration non exécutée). Exécutez <code>migrations_quiz.sql</code> puis rechargez.</div>
+          <div style="padding:10px 12px;color:var(--text2)">Aucun quiz enregistré.</div>
         <?php else: ?>
           <div class="table-wrap" style="max-height:420px;overflow:auto">
             <table>
@@ -248,7 +248,7 @@ if (!empty($editQuiz['questions_json'])) {
 
     <div class="card">
       <div class="card-header">
-        <div class="card-title"><i class="fas fa-users-class"></i> Assigner à une classe</div>
+        <div class="card-title"><i class="fas fa-users"></i> Assigner à une classe</div>
       </div>
       <div class="card-body">
         <?php if (empty($quizzes) || empty($classes)): ?>
@@ -286,13 +286,49 @@ if (!empty($editQuiz['questions_json'])) {
         <?php endif; ?>
       </div>
     </div>
+
+    <div class="card" style="margin-top:20px">
+      <div class="card-header">
+        <div class="card-title"><i class="fas fa-user-minus"></i> Retirer une assignation</div>
+      </div>
+      <div class="card-body">
+        <?php if (empty($quizzes) || empty($classes)): ?>
+          <div style="padding:10px 12px;color:var(--text2)">Aucune assignation à retirer.</div>
+        <?php else: ?>
+          <form method="post" onsubmit="return confirm('Retirer les assignations de cette classe ?')">
+            <input type="hidden" name="unassign_quiz" value="1" />
+            <div class="form-group">
+              <label class="form-label">Quiz</label>
+              <select class="form-control" name="idQuiz" required>
+                <option value="">— Sélectionner un quiz —</option>
+                <?php foreach ($quizzes as $q): ?>
+                  <option value="<?= (int)$q['idQuiz'] ?>"><?= h('#' . (int)$q['idQuiz'] . ' — ' . ($q['titre'] ?? '')) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Classe</label>
+              <select class="form-control" name="classe" required>
+                <option value="">— Sélectionner une classe —</option>
+                <?php foreach ($classes as $c): ?>
+                  <option value="<?= h($c['classe']) ?>"><?= h($c['classe']) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <div style="display:flex;justify-content:flex-end;margin-top:12px">
+              <button class="btn btn-danger" type="submit"><i class="fas fa-user-minus"></i> Retirer assignations</button>
+            </div>
+          </form>
+        <?php endif; ?>
+      </div>
+    </div>
   </div>
 
 </div>
 
 <script>
 (function(){
-  const editPayload = <?php echo json_encode($editQuizPayload, JSON_UNESCAPED_UNICODE); ?>;
+  const editPayload = <?php echo eb_js($editQuizPayload); ?>;
 
   const state = {
     quiz: editPayload || null,
@@ -512,7 +548,7 @@ if (!empty($editQuiz['questions_json'])) {
       const resp = await fetch('./api/quiz-generate.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idCours, n, mode: 'llm' })
+        body: JSON.stringify({ idCours, n, mode: 'auto' })
       });
       const raw = await resp.text();
       let data = null;

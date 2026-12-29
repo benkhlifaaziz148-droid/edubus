@@ -1,51 +1,30 @@
+"""GPS SIM808 : publie la position du bus en MQTT (suivi en direct) et l'envoie au serveur,
+qui l'enregistre et déclenche le cours et le quiz à proximité d'un monument."""
 from __future__ import annotations
 import json
-import os
-from RPLCD.i2c import CharLCD
+import threading
 import time
-
-
 from dataclasses import dataclass
 from typing import Optional
-import paho.mqtt.client as mqtt
-import serial
- 
+
+from commun import charger_config, connecter_mqtt, poster
+
+try:
+    import serial
+except ImportError:
+    serial = None
 try:
     from RPLCD.i2c import CharLCD
     LCD_AVAILABLE = True
 except ImportError:
     LCD_AVAILABLE = False
- 
-# -----------------------------------------------
-# MOT DE PASSE MQTT - reconstruit avec chr()
-# Mot de passe reel : <by&kBEuISmTU$6>j502
-# -----------------------------------------------
-_P1 = chr(60)   # <
-_P2 = chr(38)   # &
-_P3 = chr(36)   # $
-_P4 = chr(62)   # >
-_MQTT_PASS = _P1 + "by" + _P2 + "kBEuISmTU" + _P3 + "6" + _P4 + "j502"
- 
-# -----------------------------------------------
-# CONFIGURATION MQTT
-# -----------------------------------------------
-MQTT_HOST      = "a05c8e8ddfae4f6a9a1c5e7def46a809.s1.eu.hivemq.cloud"
-MQTT_PORT      = 8883
-MQTT_USERNAME  = "hivemq.webclient.1778927949531"
-MQTT_PASSWORD  = _MQTT_PASS
-MQTT_CLIENT_ID = "edubus-sim808-gps"
-MQTT_KEEPALIVE = 60
-MQTT_QOS       = 1
-MQTT_RETAIN    = True
-MQTT_TOPIC     = "edubus/location"
- 
+
 # -----------------------------------------------
 # CONFIGURATION SIM808
 # -----------------------------------------------
 SIM_PORT = "/dev/ttyS0"
 SIM_BAUD = 9600
 SIM_POLL = 2.0
-BUS_ID   = "bus-01"
  
 # -----------------------------------------------
 # CONFIGURATION LCD I2C
@@ -83,6 +62,8 @@ class LCDManager:
         self.ok = False
 
     def init(self):
+        if not LCD_AVAILABLE:
+            return False
         try:
             self.lcd = CharLCD(
                 'PCF8574',
@@ -108,64 +89,6 @@ class LCDManager:
             self.ok = False
             return False
 
-    def afficher_gps(self, fix):
-        if not self.ok:
-            return
-
-        self.lcd.clear()
-
-        if fix:
-            line1 = f"{round(fix.lat,4)} {round(fix.lng,4)}"
-            self.lcd.write_string(line1[:16])
-
-            self.lcd.cursor_pos = (1, 0)
-
-            if fix.speed_kmh is not None:
-                line2 = f"Vit:{round(fix.speed_kmh,1)} km/h"
-            else:
-                line2 = "Vit: --"
-
-            self.lcd.write_string(line2[:16])
-
-        else:
-            self.lcd.write_string("GPS recherche...")
-            self.lcd.cursor_pos = (1, 0)
-            self.lcd.write_string("Pas de signal")
-
-    def message(self, l1, l2=""):
-        if not self.ok:
-            return
-
-        self.lcd.clear()
-        self.lcd.write_string(l1[:16])
-
-        if l2:
-            self.lcd.cursor_pos = (1, 0)
-            self.lcd.write_string(l2[:16])
-
-    def eteindre(self):
-        if self.lcd:
-            self.lcd.clear()
-            self.lcd.backlight_enabled = False
-   
-    
-
-    def afficher_gps(self, fix):
-        if not self.ok:
-            return
-
-        self.lcd.clear()
-
-        if fix:
-            self.lcd.write_string(str(round(fix.lat, 4)) + " " + str(round(fix.lng, 4)))
-            self.lcd.cursor_pos = (1, 0)
-            if fix.speed_kmh:
-                self.lcd.write_string("Vit:" + str(round(fix.speed_kmh, 1)))
-            else:
-                self.lcd.write_string("Vit: --")
-        else:
-            self.lcd.write_string("GPS search...")
- 
     def afficher_gps(self, fix):
         if not self.ok or self.lcd is None:
             return
@@ -326,95 +249,79 @@ class Sim808:
  
  
 # -----------------------------------------------
-# MQTT
+# ENVOI DES POSITIONS
 # -----------------------------------------------
-def connect_mqtt():
-    client = mqtt.Client(
-        mqtt.CallbackAPIVersion.VERSION2,
-        client_id=MQTT_CLIENT_ID,
-        clean_session=True
-    )
-    client.username_pw_set(MQTT_USERNAME, MQTT_PASSWORD)
-    client.tls_set()
-    print("[mqtt] Connexion a " + MQTT_HOST + ":" + str(MQTT_PORT))
-    client.connect(MQTT_HOST, MQTT_PORT, keepalive=MQTT_KEEPALIVE)
-    client.loop_start()
-    print("[mqtt] Connecte a HiveMQ")
-    return client
- 
- 
-def publish_fix(client, fix):
-    payload = {
-        "busId":     BUS_ID,
-        "latitude":  fix.lat,
-        "longitude": fix.lng,
-        "speed":     fix.speed_kmh,
-        "utc":       fix.utc,
-        "source":    "sim808",
-        "sent_at":   int(time.time()),
-    }
-    client.publish(
-        MQTT_TOPIC,
-        json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        qos=MQTT_QOS,
-        retain=MQTT_RETAIN
-    )
-    print(
-        "[gps] lat=" + str(fix.lat) +
-        " lng=" + str(fix.lng) +
-        " speed=" + str(fix.speed_kmh)
-    )
- 
- 
+class Emetteur:
+    def __init__(self, config):
+        self.config = config
+        self.client = connecter_mqtt(config["gps_mqtt"], "edubus-gps-" + config["bus_id"])
+        self.en_cours = threading.Lock()
+
+    def envoyer(self, fix):
+        payload = {
+            "busId": self.config["bus_id"],
+            "latitude": fix.lat,
+            "longitude": fix.lng,
+            "speed": fix.speed_kmh,
+            "utc": fix.utc,
+            "source": "sim808",
+            "sent_at": int(time.time()),
+        }
+        self.client.publish(self.config["gps_mqtt"]["topic"], json.dumps(payload), qos=0, retain=True)
+        print(f"[gps] {fix.lat}, {fix.lng} · {fix.speed_kmh} km/h")
+        # Un serveur lent ne doit pas retarder le direct : on saute l'envoi si le précédent n'est pas fini.
+        if self.config.get("server_url") and self.en_cours.acquire(blocking=False):
+            threading.Thread(target=self._serveur, args=(payload,), daemon=True).start()
+
+    def _serveur(self, payload):
+        try:
+            code, rep = poster(self.config, "api/gps.php", payload)
+            if not rep.get("success"):
+                print("[serveur] " + str(rep.get("message", code)))
+            elif rep.get("generation"):
+                print("[serveur] Monument à proximité : " + rep["monument"] + ", cours en préparation")
+        finally:
+            self.en_cours.release()
+
+    def fermer(self):
+        self.client.loop_stop()
+        self.client.disconnect()
+
+
 # -----------------------------------------------
 # PROGRAMME PRINCIPAL
 # -----------------------------------------------
 def main():
+    if serial is None:
+        raise SystemExit("Module manquant : pip install pyserial")
+    config = charger_config()
     lcd = LCDManager(address=LCD_ADDR)
     lcd.init()
     lcd.message("Smart Bus GPS", "Demarrage...")
- 
-    sim         = Sim808(port=SIM_PORT, baud=SIM_BAUD)
-    mqtt_client = None
- 
+    sim = Sim808(port=SIM_PORT, baud=SIM_BAUD)
+    emetteur = None
     try:
         sim.open()
         sim.init_gnss()
         lcd.message("GPS OK", "Attente signal..")
- 
-        mqtt_client = connect_mqtt()
-        lcd.message("MQTT connecte", "Bus: " + BUS_ID)
-        time.sleep(1)
- 
-        print("[main] Lecture GPS toutes les " + str(SIM_POLL) + "s")
- 
+        emetteur = Emetteur(config)
         while True:
             fix = sim.read_fix()
             lcd.afficher_gps(fix)
             if fix is not None:
-                publish_fix(mqtt_client, fix)
+                emetteur.envoyer(fix)
             else:
                 print("[gps] Pas de fix - recherche en cours...")
-            time.sleep(max(0.5, SIM_POLL))
- 
+            time.sleep(SIM_POLL)
     except KeyboardInterrupt:
-        print("[main] Arret demande")
         lcd.message("Systeme arrete", "Au revoir")
         time.sleep(1)
- 
     finally:
-        if mqtt_client is not None:
-            try:
-                mqtt_client.loop_stop()
-                mqtt_client.disconnect()
-                print("[mqtt] Deconnecte")
-            except Exception:
-                pass
+        if emetteur is not None:
+            emetteur.fermer()
         sim.close()
         lcd.eteindre()
- 
-    return 0
- 
- 
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
