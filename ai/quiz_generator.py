@@ -1,11 +1,15 @@
 import requests
 import json
+import os
+
+# Clé lue dans la variable d'environnement OPENROUTER_API_KEY, jamais dans le code
+API_KEY = os.environ["OPENROUTER_API_KEY"]
 
 # First API call with reasoning
 response = requests.post(
   url="https://openrouter.ai/api/v1/chat/completions",
   headers={
-    "Authorization": "Bearer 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",
+    "Authorization": f"Bearer {API_KEY}",
     "Content-Type": "application/json",
   },
   data=json.dumps({
